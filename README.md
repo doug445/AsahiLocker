@@ -582,8 +582,10 @@ after deployment** — anyone holding it can unlock the disk.
 
 The manual route — `cryptsetup reencrypt` followed by editing `crypttab`,
 `fstab`, the kernel cmdline, GRUB defaults and the BLS entries yourself — works,
-and there are guides for it. What this kit adds is the part those guides leave
-to you:
+and there are guides for it, this project's own included:
+**[docs/MANUAL-ENCRYPTION.md](docs/MANUAL-ENCRYPTION.md)**, every command on one
+line, the boot guards at the end, run end to end on the official Fedora Asahi
+Remix 45 image. What this kit adds is the part those guides leave to you:
 
 | | Manual `cryptsetup reencrypt` | AsahiLocker |
 |---|---|---|
@@ -708,6 +710,7 @@ search: [live USB](https://doug445.github.io/AsahiLocker/live-usb/) ·
 | [LIVE-USB.md](docs/LIVE-USB.md) | Building a Fedora Asahi live USB, and the three ways to boot it |
 | [SECOND-INSTALL.md](docs/SECOND-INSTALL.md) | The other route: encrypting from a second minimal Asahi install when the machine will not boot USB — and removing it cleanly afterwards |
 | [RECOVERY.md](docs/RECOVERY.md) | Interrupted encryption, unbootable system, corrupt header, undoing a shrink |
+| [MANUAL-ENCRYPTION.md](docs/MANUAL-ENCRYPTION.md) | The whole job by hand, one command per line, then the boot guards |
 | [CRYPTO.md](docs/CRYPTO.md) | The argon2id profiles in full: why `aggressive`, retuning an existing volume, never pbkdf2, the FileVault comparison, passphrase strength, GRUB's own limits |
 | [FAQ.md](docs/FAQ.md) | The questions people actually ask, answered at length |
 | [UBOOT-BOOTFLOW.md](docs/UBOOT-BOOTFLOW.md) | Getting to the U-Boot prompt and booting the live USB |
