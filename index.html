@@ -21,7 +21,7 @@
 <meta property="og:image:height" content="720">
 <meta property="og:image:alt" content="AsahiLocker logo: a faceted pink and silver polyhedron bearing the Fedora mark and the Asahi Linux 'A'">
 <meta property="article:published_time" content="2026-10-14">
-<meta property="article:modified_time" content="2026-11-27">
+<meta property="article:modified_time" content="2026-11-29">
 <meta name="twitter:card" content="summary_large_image">
 
 <script type="application/ld+json">
@@ -49,7 +49,7 @@
       "headline": "Encrypt Fedora Asahi Remix with LUKS2, in place, on Apple Silicon",
       "description": "How to encrypt an installed Fedora Asahi Remix system on an Apple Silicon Mac with LUKS2 and argon2id, without reinstalling or touching macOS.",
       "datePublished": "2026-10-14",
-      "dateModified": "2026-11-27",
+      "dateModified": "2026-11-29",
       "image": "https://doug445.github.io/AsahiLocker/asahilocker-logo.jpg",
       "author": { "@id": "https://doug445.github.io/AsahiLocker/#author" },
       "about": { "@id": "https://doug445.github.io/AsahiLocker/#software" },
@@ -132,7 +132,7 @@
   <div class="wrap">
     <img src="asahilocker-logo.jpg" width="1280" height="720" fetchpriority="high"
          alt="AsahiLocker logo: a faceted pink and silver polyhedron bearing the Fedora mark and the Asahi Linux 'A', on a dark platform lit with magenta and blue neon">
-    <p class="eyebrow">Fedora Asahi Remix · Apple Silicon · LUKS2 · updated 27 November 2026</p>
+    <p class="eyebrow">Fedora Asahi Remix · Apple Silicon · LUKS2 · updated 29 November 2026</p>
     <h1>Encrypt Fedora Asahi Remix with LUKS2, in place: no reinstall, on any M1, M2 or M3 Mac</h1>
     <p class="lede">
       The Fedora Asahi Remix installer has no disk encryption option. <strong>AsahiLocker</strong>
@@ -176,6 +176,7 @@
     <li><a href="#why">Why Asahi needs this</a></li>
     <li><a href="#options">Your options in 2026</a></li>
     <li><a href="#what-it-does">What AsahiLocker does</a></li>
+    <li><a href="#boot-guards">Asahi-specific boot guards</a></li>
     <li><a href="#protects">What it protects, and what it does not</a></li>
     <li><a href="#proof">The evidence: tests, machines, audits</a></li>
     <li><a href="#how-it-boots">How the encrypted boot works</a></li>
@@ -279,6 +280,40 @@
     the Mac was off. Updates, Discover's offline updates included, are recorded as they happen and
     raise no alarm; a changed <code>/boot</code> is never recorded over until you accept it.</li>
 </ul>
+
+<h2 id="boot-guards">Asahi-specific boot guards</h2>
+<p>
+  Two ways an Apple Silicon Mac running Fedora Asahi Remix loses its boot are particular to this
+  platform, and neither Fedora nor the Asahi installer guards against either.
+  <code>boot-guards/install.sh</code> adds both; running it again upgrades guards from any earlier
+  release.
+</p>
+<p>
+  <strong>The GRUB stub on the EFI partition.</strong> <code>/boot/efi/EFI/fedora/grub.cfg</code> is
+  a three- or four-line stub that finds <code>/boot</code>. Overwrite it with a full config, as
+  <code>grub2-mkconfig -o /boot/efi/EFI/fedora/grub.cfg</code> does, and an encrypted Mac stops at a
+  GRUB prompt. Fedora's own check for that looks under <code>EFI/$ID/</code>, and on Asahi
+  <code>ID</code> is <code>fedora-asahi-remix</code>, so it never fires. The guard puts the stub
+  back as soon as the write is closed:
+</p>
+<div class="table-scroll"><table>
+  <thead><tr><th>What overwrote the stub</th><th>System</th><th>Stub back</th></tr></thead>
+  <tbody>
+    <tr><td>A rewrite the way <code>grub2-mkconfig</code> writes it, two runs</td><td>MacBook Pro 14" (M2 Max), Fedora Asahi Remix 45, kernel 7.3.4, SELinux enforcing</td><td><strong>17 ms</strong> and <strong>26 ms</strong></td></tr>
+    <tr><td>A real <code>grub2-mkconfig</code>: 263 lines over a 3-line stub, Fedora's check silent</td><td>The official Fedora Asahi Remix 45 image in a VM, SELinux enforcing</td><td>within <strong>29 ms</strong></td></tr>
+    <tr><td><code>dnf reinstall grub2-efi-aa64</code>, which copies a stub left over from the image build</td><td>the same image</td><td>restored</td></tr>
+  </tbody>
+</table></div>
+<p>
+  SELinux does not let systemd watch a file on the EFI partition, so a guard pointed at
+  <code>grub.cfg</code> itself installs, reports itself active and never fires; this one watches the
+  directory.
+</p>
+<p>
+  <strong>Stale boot entries.</strong> U-Boot keeps its EFI boot entries in <code>ubootefi.var</code>
+  on the EFI partition, so <code>efibootmgr -B</code> deletes come back at the next boot. The cleaner
+  edits that file in U-Boot's own format; on the M2 Max above, U-Boot booted the rewritten file.
+</p>
 
 <h2 id="protects">What it protects, and what it does not</h2>
 <ul>
@@ -670,7 +705,7 @@ systemctl --failed</code></pre></div>
       <a href="https://github.com/doug445/AsahiLocker/releases">Releases</a> ·
       <a href="https://github.com/doug445/AsahiLocker/issues">Issues</a></p>
     <p>Unofficial. Not affiliated with or endorsed by Asahi Linux, the Fedora Project or Apple.</p>
-    <p>Copyright © 2026 William MacKinnon. Code under the MIT licence. Page last updated 2026-11-27.</p>
+    <p>Copyright © 2026 William MacKinnon. Code under the MIT licence. Page last updated 2026-11-29.</p>
   </div>
 </footer>
 
