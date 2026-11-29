@@ -1,0 +1,195 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Encrypt Asahi Linux by hand: LUKS2 in place, one command per line — AsahiLocker</title>
+<meta name="description" content="Every command to encrypt an installed Fedora Asahi Remix root with LUKS2 and argon2id by hand, one per line, then AsahiLocker's boot guards. Run end to end on the official Fedora Asahi Remix 45 image.">
+<link rel="canonical" href="https://doug445.github.io/AsahiLocker/manual-encryption/">
+<meta name="author" content="William MacKinnon">
+<meta name="robots" content="index, follow, max-image-preview:large">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#0d0b14">
+<link rel="stylesheet" href="../style.css">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="AsahiLocker">
+<meta property="og:title" content="Encrypt Asahi Linux by hand: LUKS2 in place, one command per line — AsahiLocker">
+<meta property="og:description" content="Every command to encrypt an installed Fedora Asahi Remix root with LUKS2 and argon2id by hand, one per line, then AsahiLocker's boot guards. Run end to end on the official Fedora Asahi Remix 45 image.">
+<meta property="og:url" content="https://doug445.github.io/AsahiLocker/manual-encryption/">
+<meta property="og:image" content="https://doug445.github.io/AsahiLocker/asahilocker-logo.jpg">
+<meta property="og:image:width" content="1280">
+<meta property="og:image:height" content="720">
+<meta property="article:published_time" content="2026-11-29">
+<meta property="article:modified_time" content="2026-11-29">
+<meta name="twitter:card" content="summary_large_image">
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "TechArticle",
+      "@id": "https://doug445.github.io/AsahiLocker/manual-encryption/#article",
+      "headline": "Encrypting Fedora Asahi Remix by hand",
+      "description": "Every command to encrypt an installed Fedora Asahi Remix root with LUKS2 and argon2id by hand, one per line, then AsahiLocker's boot guards. Run end to end on the official Fedora Asahi Remix 45 image.",
+      "datePublished": "2026-11-29",
+      "dateModified": "2026-11-29",
+      "image": "https://doug445.github.io/AsahiLocker/asahilocker-logo.jpg",
+      "inLanguage": "en",
+      "author": {
+        "@id": "https://doug445.github.io/AsahiLocker/#author"
+      },
+      "publisher": {
+        "@id": "https://doug445.github.io/AsahiLocker/#author"
+      },
+      "about": {
+        "@id": "https://doug445.github.io/AsahiLocker/#software"
+      },
+      "isPartOf": {
+        "@id": "https://doug445.github.io/AsahiLocker/#article"
+      },
+      "mainEntityOfPage": "https://doug445.github.io/AsahiLocker/manual-encryption/",
+      "proficiencyLevel": "Expert"
+    },
+    {
+      "@type": "BreadcrumbList",
+      "@id": "https://doug445.github.io/AsahiLocker/manual-encryption/#crumbs",
+      "itemListElement": [
+        {
+          "@type": "ListItem",
+          "position": 1,
+          "name": "AsahiLocker",
+          "item": "https://doug445.github.io/AsahiLocker/"
+        },
+        {
+          "@type": "ListItem",
+          "position": 2,
+          "name": "Encrypt Asahi Linux by hand: LUKS2 in place, one command per line",
+          "item": "https://doug445.github.io/AsahiLocker/manual-encryption/"
+        }
+      ]
+    }
+  ]
+}
+</script>
+  <meta name="msvalidate.01" content="C3102341B9C3AC1DF6AE2EDF29577C95" />
+</head>
+<body>
+
+<nav class="sitenav" aria-label="AsahiLocker guides">
+  <div class="wrap">
+    <a class="brand" href="../">AsahiLocker</a>
+    <a href="../">Guide</a>
+    <a href="../live-usb/">Live USB</a>
+    <a href="../u-boot-bootflow/">U-Boot</a>
+    <a href="../second-install/">Second install</a>
+    <a href="../ram-rescue/">RAM rescue</a>
+    <a href="../which-macs/">Which Macs</a>
+    <a href="../argon2id/">argon2id</a>
+    <a href="../recovery/">Recovery</a>
+    <a href="../manual-encryption/" aria-current="page">By hand</a>
+    <a href="../faq/">FAQ</a>
+    <a href="https://github.com/doug445/AsahiLocker">GitHub</a>
+  </div>
+</nav>
+
+<header class="hero doc">
+  <div class="wrap">
+    <p class="crumbs"><a href="../">Encrypt Asahi Linux with LUKS2, in place</a> › Encrypt Asahi Linux by hand: LUKS2 in place, one command per line</p>
+    <p class="eyebrow">Recovery · chroot · initramfs</p>
+    <h1>Encrypting Fedora Asahi Remix by hand</h1>
+    <p class="lede">Every command to encrypt an installed Fedora Asahi Remix root with LUKS2 and argon2id by hand, one per line, then AsahiLocker's boot guards. Run end to end on the official Fedora Asahi Remix 45 image.</p>
+    <p class="meta">Part of the <a href="../">AsahiLocker guide</a>. This page is
+      <a href="https://github.com/doug445/AsahiLocker/blob/main/docs/RECOVERY.md"><code>docs/RECOVERY.md</code></a> from the repository,
+      last changed 2026-11-29.</p>
+  </div>
+</header>
+
+<main class="wrap doc">
+<p>In-place LUKS2 encryption of an installed Fedora Asahi Remix root, done by hand,
+then AsahiLocker's boot guards on top. This is what <code>luks-deploy.sh</code> automates.</p>
+<ul>
+<li>
+<strong>Run it from a live USB</strong>, never from the system being encrypted.</li>
+<li>
+<strong>Have a verified backup.</strong> Every block of the root partition is rewritten.</li>
+<li><strong>Plug in the charger.</strong></li>
+<li>Partition numbers below are examples. Check yours with <code>lsblk -f</code> first.</li>
+</ul>
+<h2 id="commands">Commands</h2>
+<p><strong>Encrypt</strong> (as root, on the live USB):</p>
+<div class="codeblock"><pre><code>ROOT=/dev/nvme0n1p6 BOOT=/dev/nvme0n1p5 EFI=/dev/nvme0n1p4    <span class="pl-c"><span class="pl-c">#</span> your btrfs root, ext4 /boot, vfat EFI</span>
+btrfs check --readonly <span class="pl-smi">$ROOT</span>                                  <span class="pl-c"><span class="pl-c">#</span> stop here if it finds errors</span>
+mount <span class="pl-smi">$ROOT</span> /mnt <span class="pl-k">&amp;&amp;</span> btrfs filesystem resize -32M /mnt <span class="pl-k">&amp;&amp;</span> umount /mnt   <span class="pl-c"><span class="pl-c">#</span> room for the LUKS2 header</span>
+cryptsetup reencrypt --encrypt --type luks2 --cipher aes-xts-plain64 --key-size 512 --hash sha512 \
+  --pbkdf argon2id --pbkdf-memory 4194304 --pbkdf-force-iterations 10 --sector-size 4096 --reduce-device-size 32M <span class="pl-smi">$ROOT</span>
+cryptsetup open <span class="pl-smi">$ROOT</span> fedora_crypt                            <span class="pl-c"><span class="pl-c">#</span> the passphrase you just set</span>
+LUKS=<span class="pl-s"><span class="pl-pds">$(</span>blkid -s UUID -o value <span class="pl-smi">$ROOT</span><span class="pl-pds">)</span></span><span class="pl-k">;</span> BTRFS=<span class="pl-s"><span class="pl-pds">$(</span>blkid -s UUID -o value /dev/mapper/fedora_crypt<span class="pl-pds">)</span></span>
+mount -o subvol=root /dev/mapper/fedora_crypt /mnt <span class="pl-k">&amp;&amp;</span> btrfs filesystem resize max /mnt
+mount -o subvol=home /dev/mapper/fedora_crypt /mnt/home <span class="pl-k">&amp;&amp;</span> mount <span class="pl-smi">$BOOT</span> /mnt/boot <span class="pl-k">&amp;&amp;</span> mount <span class="pl-smi">$EFI</span> /mnt/boot/efi
+<span class="pl-k">for</span> <span class="pl-smi">d</span> <span class="pl-k">in</span> dev dev/pts proc sys run<span class="pl-k">;</span> <span class="pl-k">do</span> mount --bind /<span class="pl-smi">$d</span> /mnt/<span class="pl-smi">$d</span><span class="pl-k">;</span> <span class="pl-k">done</span>   <span class="pl-c"><span class="pl-c">#</span> not --rbind: it won't unmount</span></code></pre></div>
+<p><strong>Configure the encrypted system to boot:</strong></p>
+<div class="codeblock"><pre><code><span class="pl-c1">echo</span> <span class="pl-s"><span class="pl-pds">"</span>fedora_crypt UUID=<span class="pl-smi">$LUKS</span> none luks,discard<span class="pl-pds">"</span></span> <span class="pl-k">&gt;&gt;</span> /mnt/etc/crypttab
+sed -i <span class="pl-s"><span class="pl-pds">"</span>s|UUID=<span class="pl-smi">$BTRFS</span>|/dev/mapper/fedora_crypt|<span class="pl-pds">"</span></span> /mnt/etc/fstab
+sed -i <span class="pl-s"><span class="pl-pds">"</span>1s|<span class="pl-cce">\$</span>| rd.luks.uuid=<span class="pl-smi">$LUKS</span> rd.luks.name=<span class="pl-smi">$LUKS</span>=fedora_crypt|<span class="pl-pds">"</span></span> /mnt/etc/kernel/cmdline
+sed -i <span class="pl-s"><span class="pl-pds">"</span>s|^GRUB_CMDLINE_LINUX_DEFAULT=<span class="pl-cce">\"</span>|&amp;rd.luks.uuid=<span class="pl-smi">$LUKS</span> rd.luks.name=<span class="pl-smi">$LUKS</span>=fedora_crypt |<span class="pl-pds">"</span></span> /mnt/etc/default/grub
+chroot /mnt grubby --update-kernel=ALL --args=<span class="pl-s"><span class="pl-pds">"</span>rd.luks.uuid=<span class="pl-smi">$LUKS</span> rd.luks.name=<span class="pl-smi">$LUKS</span>=fedora_crypt<span class="pl-pds">"</span></span>
+<span class="pl-c1">echo</span> <span class="pl-s"><span class="pl-pds">'</span>add_dracutmodules+=" crypt dm "<span class="pl-pds">'</span></span> <span class="pl-k">&gt;</span> /mnt/etc/dracut.conf.d/99-luks.conf
+chroot /mnt dracut --regenerate-all --force                   <span class="pl-c"><span class="pl-c">#</span> every initramfs, now able to unlock</span>
+chroot /mnt grub2-mkconfig -o /boot/grub2/grub.cfg            <span class="pl-c"><span class="pl-c">#</span> /boot/grub2, NEVER /boot/efi/...</span>
+touch /mnt/.autorelabel                                       <span class="pl-c"><span class="pl-c">#</span> SELinux relabels at first boot</span>
+cryptsetup luksHeaderBackup <span class="pl-smi">$ROOT</span> --header-backup-file /root/luks-header.img   <span class="pl-c"><span class="pl-c">#</span> copy it off the Mac</span>
+umount -R /mnt <span class="pl-k">&amp;&amp;</span> cryptsetup close fedora_crypt <span class="pl-k">&amp;&amp;</span> reboot</code></pre></div>
+<p><strong>Add the boot guards</strong> (on the encrypted system, after the first boot):</p>
+<div class="codeblock"><pre><code>git clone https://github.com/doug445/AsahiLocker.git
+sudo ./AsahiLocker/boot-guards/install.sh                     <span class="pl-c"><span class="pl-c">#</span> stub guard + stale EFI entry cleaner</span>
+systemctl status esp-grub-stub-guard.path                     <span class="pl-c"><span class="pl-c">#</span> "active (waiting)"</span>
+sudo ./AsahiLocker/extras/boot-tripwire/install.sh            <span class="pl-c"><span class="pl-c">#</span> optional: report /boot changed while off</span></code></pre></div>
+<h2 id="conclusion">Conclusion</h2>
+<p>The root and <code>/home</code> are now LUKS2 with argon2id at 4 GiB x 10, the strongest
+<code>cryptsetup</code> allows; you type the passphrase at every boot. <code>/boot</code> and the EFI
+partition stay unencrypted, as on every standard LUKS install, and the boot
+guards undo a stray <code>grub2-mkconfig</code> over the EFI partition's GRUB stub within
+milliseconds.</p>
+<ul>
+<li>
+<strong>Interrupted?</strong> Boot the live USB again: <code>cryptsetup reencrypt --resume-only $ROOT</code>
+(after <code>cryptsetup repair $ROOT</code> if it asks), then redo the configure step.</li>
+<li>
+<strong>Won't boot?</strong> Every change above is undone from the live USB; see
+<a href="../recovery/">RECOVERY.md</a>.</li>
+<li>
+<strong>What doing it by hand skips:</strong> the 12-point check before reboot, the
+partition cross-checks, a recovery key, the swap check, and resuming on its
+own. <code>luks-deploy.sh</code> does all of this, in one command: <a href="https://github.com/doug445/AsahiLocker/blob/main/docs/INSTALL.md">INSTALL.md</a>.</li>
+</ul>
+
+<p class="backlink"><a href="../">← Back to the full guide: encrypt Fedora Asahi Remix with LUKS2, in place</a></p>
+</main>
+
+<footer>
+  <div class="wrap">
+    <p><strong>AsahiLocker</strong> by William MacKinnon
+      (<a href="https://doug445.github.io/">doug445</a>) ·
+      <a href="https://github.com/doug445/AsahiLocker">Source on GitHub</a> ·
+      <a href="https://github.com/doug445/AsahiLocker/releases">Releases</a> ·
+      <a href="https://github.com/doug445/AsahiLocker/issues">Issues</a></p>
+    <p>Unofficial. Not affiliated with or endorsed by Asahi Linux, the Fedora Project or Apple.</p>
+    <p>Copyright © 2026 William MacKinnon. Code under the MIT licence. Page last updated 2026-11-29.</p>
+  </div>
+</footer>
+
+<script>
+document.querySelectorAll('.codeblock').forEach(function (block) {
+  var btn = document.createElement('button');
+  btn.className = 'copy'; btn.type = 'button'; btn.textContent = 'Copy';
+  btn.addEventListener('click', function () {
+    var text = block.querySelector('code').innerText;
+    navigator.clipboard.writeText(text).then(function () {
+      btn.textContent = 'Copied'; setTimeout(function () { btn.textContent = 'Copy'; }, 1500);
+    }).catch(function () { btn.textContent = 'Select + copy'; });
+  });
+  block.appendChild(btn);
+});
+</script>
+</body>
+</html>
