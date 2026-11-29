@@ -296,12 +296,13 @@
   <code>ID</code> is <code>fedora-asahi-remix</code>, so it never fires. The guard puts the stub
   back as soon as the write is closed:
 </p>
+<p>Measured live on a MacBook Pro 14" (M2 Max), Fedora Asahi Remix 45, kernel 7.3.4, SELinux
+  enforcing:</p>
 <div class="table-scroll"><table>
-  <thead><tr><th>What overwrote the stub</th><th>System</th><th>Stub back</th></tr></thead>
+  <thead><tr><th>What overwrote the stub</th><th>Stub back after the write closed</th></tr></thead>
   <tbody>
-    <tr><td>A rewrite the way <code>grub2-mkconfig</code> writes it, two runs</td><td>MacBook Pro 14" (M2 Max), Fedora Asahi Remix 45, kernel 7.3.4, SELinux enforcing</td><td><strong>17 ms</strong> and <strong>26 ms</strong></td></tr>
-    <tr><td>A real <code>grub2-mkconfig</code>: 263 lines over a 3-line stub, Fedora's check silent</td><td>The official Fedora Asahi Remix 45 image in a VM, SELinux enforcing</td><td>within <strong>29 ms</strong></td></tr>
-    <tr><td><code>dnf reinstall grub2-efi-aa64</code>, which copies a stub left over from the image build</td><td>the same image</td><td>restored</td></tr>
+    <tr><td>A real <code>sudo grub2-mkconfig -o /boot/efi/EFI/fedora/grub.cfg</code>: 281 lines over the 4-line stub, Fedora's check silent</td><td><strong>19.4 ms</strong></td></tr>
+    <tr><td>A rewrite the way <code>grub2-mkconfig</code> writes it, two runs</td><td><strong>17 ms</strong> and <strong>26 ms</strong></td></tr>
   </tbody>
 </table></div>
 <p>
