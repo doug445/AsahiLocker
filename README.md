@@ -110,7 +110,8 @@ FAQ](docs/FAQ.md#why-is-boot-left-unencrypted) has the measurements.
   [Tested](#tested).
 - **Boot guards for what is particular to Apple Silicon.** A stray
   `grub2-mkconfig` over the EFI partition's GRUB stub, which Fedora's own check
-  misses on Asahi, is undone within milliseconds (17–29 ms, measured); U-Boot's
+  misses on Asahi, is undone within milliseconds (17–26 ms, measured live on an
+  M2 Max); U-Boot's
   stale boot entries are removed from the file they live in.
   [Details](#asahi-specific-boot-guards).
 - **Built so that a mistake does not cost you the machine.** A 12-point gate
@@ -177,11 +178,13 @@ for the stub under `EFI/$ID/`, and on Asahi `ID` is `fedora-asahi-remix`: the
 check never fires. The guard puts the stub back as soon as the write is
 closed, and checks it once more at every boot.
 
-| What overwrote the stub | System | Stub back |
-|---|---|---|
-| A rewrite the way `grub2-mkconfig` writes it, two runs | MacBook Pro 14" (M2 Max), Fedora Asahi Remix 45, kernel 7.3.4, SELinux enforcing | **17 ms** and **26 ms** after the write closed |
-| A real `grub2-mkconfig -o /boot/efi/EFI/fedora/grub.cfg`: 263 lines over a 3-line stub, Fedora's check silent | The official Fedora Asahi Remix 45 image in a VM, SELinux enforcing | within **29 ms** of the command returning |
-| `dnf reinstall grub2-efi-aa64`, which copies a stub left over from the image build, pointing at a `/boot` that does not exist on the machine | the same image | restored; the bad copy kept as `grub.cfg.broken.*` |
+Measured live on a MacBook Pro 14" (M2 Max), Fedora Asahi Remix 45, kernel
+7.3.4, SELinux enforcing:
+
+| What overwrote the stub | Stub back after the write closed |
+|---|---|
+| A real `sudo grub2-mkconfig -o /boot/efi/EFI/fedora/grub.cfg`: 281 lines over the 4-line stub, Fedora's check silent | **19.4 ms** |
+| A rewrite the way `grub2-mkconfig` writes it, two runs | **17 ms** and **26 ms** |
 
 It works where the obvious design does not: SELinux does not let systemd watch
 a file on the EFI partition, so a path unit pointed at `grub.cfg` installs,
