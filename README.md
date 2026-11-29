@@ -108,6 +108,11 @@ FAQ](docs/FAQ.md#why-is-boot-left-unencrypted) has the measurements.
   issues #7 to #9; two M1 machines in PR #5. Plus the author's three Macs,
   encrypted with it and in daily use. Every report is linked under
   [Tested](#tested).
+- **Boot guards for what is particular to Apple Silicon.** A stray
+  `grub2-mkconfig` over the EFI partition's GRUB stub, which Fedora's own check
+  misses on Asahi, is undone within milliseconds (17–29 ms, measured); U-Boot's
+  stale boot entries are removed from the file they live in.
+  [Details](#asahi-specific-boot-guards).
 - **Built so that a mistake does not cost you the machine.** A 12-point gate
   checks every boot file before you may reboot. A run that is interrupted,
   power cut included, resumes when you run the same command again. A
@@ -152,6 +157,44 @@ FAQ](docs/FAQ.md#why-is-boot-left-unencrypted) has the measurements.
 
 The numbers, their sources and the FileVault comparison:
 **[docs/CRYPTO.md](docs/CRYPTO.md)**.
+
+---
+
+## Asahi-specific boot guards
+
+Two ways an Apple Silicon Mac running Fedora Asahi Remix loses its boot are
+particular to this platform, and neither Fedora nor the Asahi installer guards
+against either. `sudo ./AsahiLocker/boot-guards/install.sh` adds both guards;
+running it again upgrades guards installed by any earlier release.
+
+**1. The GRUB stub on the EFI partition.** On Asahi,
+`/boot/efi/EFI/fedora/grub.cfg` is a three- or four-line stub that finds
+`/boot` and loads the real menu from there. Overwrite it with a full config,
+which is what `grub2-mkconfig -o /boot/efi/EFI/fedora/grub.cfg` does (the
+command many GRUB guides give), and an encrypted Mac stops at a GRUB prompt.
+Fedora's `grub2-mkconfig` refuses that on other Fedora systems, but it looks
+for the stub under `EFI/$ID/`, and on Asahi `ID` is `fedora-asahi-remix`: the
+check never fires. The guard puts the stub back as soon as the write is
+closed, and checks it once more at every boot.
+
+| What overwrote the stub | System | Stub back |
+|---|---|---|
+| A rewrite the way `grub2-mkconfig` writes it, two runs | MacBook Pro 14" (M2 Max), Fedora Asahi Remix 45, kernel 7.3.4, SELinux enforcing | **17 ms** and **26 ms** after the write closed |
+| A real `grub2-mkconfig -o /boot/efi/EFI/fedora/grub.cfg`: 263 lines over a 3-line stub, Fedora's check silent | The official Fedora Asahi Remix 45 image in a VM, SELinux enforcing | within **29 ms** of the command returning |
+| `dnf reinstall grub2-efi-aa64`, which copies a stub left over from the image build, pointing at a `/boot` that does not exist on the machine | the same image | restored; the bad copy kept as `grub.cfg.broken.*` |
+
+It works where the obvious design does not: SELinux does not let systemd watch
+a file on the EFI partition, so a path unit pointed at `grub.cfg` installs,
+reports itself active, and never fires. This one watches the directory.
+Details: [boot-guards/README.md](boot-guards/README.md).
+
+**2. Stale boot entries.** U-Boot registers an EFI boot entry for every shim it
+finds on removable media, and keeps the entries in `ubootefi.var` on the EFI
+partition. `efibootmgr -B` only edits U-Boot's in-memory copy, so a deleted
+entry is back at the next boot. The cleaner edits the file itself, in U-Boot's
+own format, keeping the previous file beside it. On the M2 Max above it removed
+the entry of a USB install no longer attached, and U-Boot booted the rewritten
+file.
 
 ---
 
