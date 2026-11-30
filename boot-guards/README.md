@@ -4,8 +4,8 @@ Two small guards that keep an encrypted Fedora Asahi box booting. Install on the
 running system (encrypted or not):
 
 ```bash
-sudo ./boot-guards/install.sh
-sudo ./boot-guards/install.sh --uninstall
+sudo ./AsahiLocker/boot-guards/install.sh
+sudo ./AsahiLocker/boot-guards/install.sh --uninstall
 ```
 
 ## esp-grub-stub-guard
