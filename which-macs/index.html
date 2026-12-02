@@ -20,7 +20,7 @@
 <meta property="og:image:width" content="1280">
 <meta property="og:image:height" content="720">
 <meta property="article:published_time" content="2026-10-24">
-<meta property="article:modified_time" content="2026-11-27">
+<meta property="article:modified_time" content="2026-12-02">
 <meta name="twitter:card" content="summary_large_image">
 <script type="application/ld+json">
 {
@@ -32,7 +32,7 @@
       "headline": "Which Apple Silicon Macs work: M1, M2 and M3 compatibility for AsahiLocker",
       "description": "Which Apple Silicon Macs run Fedora Asahi Remix with LUKS2 encryption: the M1, M2 and M3 compatibility matrix, what is verified, what changes on a desktop, and the machines actually tested.",
       "datePublished": "2026-10-24",
-      "dateModified": "2026-11-27",
+      "dateModified": "2026-12-02",
       "image": "https://doug445.github.io/AsahiLocker/asahilocker-logo.jpg",
       "inLanguage": "en",
       "author": {
@@ -100,7 +100,7 @@
     <p class="lede">Which Apple Silicon Macs run Fedora Asahi Remix with LUKS2 encryption: the M1, M2 and M3 compatibility matrix, what is verified, what changes on a desktop, and the machines actually tested.</p>
     <p class="meta">Part of the <a href="../">AsahiLocker guide</a>. This page is
       <a href="https://github.com/doug445/AsahiLocker/blob/main/docs/COMPATIBILITY.md"><code>docs/COMPATIBILITY.md</code></a> from the repository,
-      last changed 2026-11-27.</p>
+      last changed 2026-12-02.</p>
   </div>
 </header>
 
@@ -277,8 +277,9 @@ machine; it is not proof that the installer, m1n1 or U-Boot are there yet.</p>
 <td>MacBook Pro 14" / 16" <code>j414s</code> / <code>j416s</code>
 </td>
 <td>laptop</td>
-<td>C</td>
-<td></td>
+<td><strong>B</strong></td>
+<td>14" <code>j414s</code>, 16 GB, December 2026, from the RAM rescue: encrypted in place (<code>aggressive</code>), boots with the passphrase, boot guards enabled. Isaza20, <a href="https://github.com/doug445/AsahiLocker/issues/10">#10</a>
+</td>
 </tr>
 <tr>
 <td></td>
@@ -569,6 +570,14 @@ format as <a href="https://github.com/doug445/linux-backup-system/blob/main/docs
 <strong>in-place encryption ✅ — production</strong>: the author's Air, the passphrase typed at every boot</td>
 </tr>
 <tr>
+<td>Fedora Asahi Remix 45 (aarch64)</td>
+<td>2023 MacBook Pro 14" (M2 Pro, 10-core CPU, 16 GB RAM, 512 GB Apple NVMe; <code>apple,j414s</code>, kernel 7.3.4-401.asahi.fc45), macOS with FileVault on the same disk</td>
+<td>btrfs root (<code>root</code> + <code>home</code> subvolumes) on LUKS2 argon2id <strong><code>aggressive</code></strong> (4 GiB × 10, 4 threads), 4096-byte encryption sectors; ext4 <code>/boot</code>, vfat ESP at <code>/boot/efi</code>
+</td>
+<td>
+<strong>in-place encryption ✅ — reported by <a href="https://github.com/Isaza20">Isaza20</a>, <a href="https://github.com/doug445/AsahiLocker/issues/10">#10</a>, 2026-12-01</strong>: from the RAM rescue, on 3.0.0 with the #7 fix applied by hand (in every release since 3.1.0); a restic backup verified with <code>--read-data</code> and a test restore first; boots encrypted with the passphrase, boot guards enabled, no failed units, the rescue removed afterwards. Unlock time not measured</td>
+</tr>
+<tr>
 <td>Fedora Asahi Remix 45 Minimal (aarch64)</td>
 <td>
 <strong>A virtual machine, not a Mac</strong>: a KVM guest on the M2 Max above, running the official Fedora Asahi Remix 45 Minimal image (with a login user, a serial console and <code>gdisk</code> added) on a 4096-byte-sector virtio disk, as Apple NVMe presents, 16k-page kernel 7.2.12-402.asahi, SELinux enforcing, edk2 firmware in place of m1n1/U-Boot</td>
@@ -605,7 +614,7 @@ of these is a boot.</p>
       <a href="https://github.com/doug445/AsahiLocker/releases">Releases</a> ·
       <a href="https://github.com/doug445/AsahiLocker/issues">Issues</a></p>
     <p>Unofficial. Not affiliated with or endorsed by Asahi Linux, the Fedora Project or Apple.</p>
-    <p>Copyright © 2026 William MacKinnon. Code under the MIT licence. Page last updated 2026-11-27.</p>
+    <p>Copyright © 2026 William MacKinnon. Code under the MIT licence. Page last updated 2026-12-02.</p>
   </div>
 </footer>
 
