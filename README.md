@@ -313,6 +313,7 @@ boot ([docs/TESTED-SYSTEMS.md](docs/TESTED-SYSTEMS.md) has each run).
 | Mac | Who | Route | Evidence |
 |---|---|---|---|
 | MacBook Air 13" (M3) | Noah Petherbridge | second install | "Asahi Linux with LUKS Encryption", 19 Sept 2026, [kirsle.net](https://www.kirsle.net/asahi-linux-with-luks-encryption) |
+| MacBook Pro 14" (M2 Pro) | [Isaza20](https://github.com/Isaza20) | RAM rescue | issue [#10](https://github.com/doug445/AsahiLocker/issues/10): encrypted, boots with the passphrase, boot guards enabled |
 | MacBook Pro 14" (M2 Max) | [piscisaureus](https://github.com/piscisaureus) | RAM rescue | issues [#7](https://github.com/doug445/AsahiLocker/issues/7), [#8](https://github.com/doug445/AsahiLocker/issues/8), [#9](https://github.com/doug445/AsahiLocker/issues/9), fixed in 3.1.0 |
 | MacBook Air (M1), MacBook Pro 13" (M1) | [kernelzeroday](https://github.com/kernelzeroday) | RAM rescue (her builder) | [PR #5](https://github.com/doug445/AsahiLocker/pull/5) |
 | MacBook Pro 14" (M2 Max), MacBook Pro 16" (M1 Pro), MacBook Air 13" (M2) | the author | in place, in daily use | [docs/TESTED-SYSTEMS.md](docs/TESTED-SYSTEMS.md) |
@@ -858,6 +859,12 @@ them. Nothing here has changed hands.
   label back as the remedy, and that is what 3.1.0 does.
   [#8](https://github.com/doug445/AsahiLocker/issues/8): there was no way to
   keep the boot splash off, and the README read as if there were.
+- **[Isaza20](https://github.com/Isaza20)** — for the first report from an M2 Pro,
+  a 14" MacBook Pro encrypted in place from the RAM rescue
+  ([#10](https://github.com/doug445/AsahiLocker/issues/10)): a backup verified and test-restored before
+  starting, the rescue booted once without encrypting anything, and every
+  step of the result checked afterwards. It moved the M2 Pro from expected to
+  reported in [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md).
 
 ## License and contact
 
