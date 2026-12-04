@@ -34,6 +34,7 @@ sed -i "1s|\$| rd.luks.uuid=$LUKS rd.luks.name=$LUKS=fedora_crypt|" /mnt/etc/ker
 sed -i "s|^GRUB_CMDLINE_LINUX_DEFAULT=\"|&rd.luks.uuid=$LUKS rd.luks.name=$LUKS=fedora_crypt |" /mnt/etc/default/grub
 chroot /mnt grubby --update-kernel=ALL --args="rd.luks.uuid=$LUKS rd.luks.name=$LUKS=fedora_crypt"
 echo 'add_dracutmodules+=" crypt dm "' > /mnt/etc/dracut.conf.d/99-luks.conf
+echo 'add_drivers+=" thunderbolt_apple "' >> /mnt/etc/dracut.conf.d/99-luks.conf   # USB keyboard at the prompt
 chroot /mnt dracut --regenerate-all --force                   # every initramfs, now able to unlock
 chroot /mnt grub2-mkconfig -o /boot/grub2/grub.cfg            # /boot/grub2, NEVER /boot/efi/...
 touch /mnt/.autorelabel                                       # SELinux relabels at first boot

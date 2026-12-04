@@ -245,8 +245,14 @@ cmd_build() {
     local dracut_log="$stage/dracut.log"
     local -a inst_args=()
     for t in $REQ_TOOLS; do inst_args+=("$(command -v "$t")"); done
+    # thunderbolt_apple (kernel 7.2 and later): the M1/M2/M3 device trees link
+    # every USB-C port to a Thunderbolt node, and USB waits for its driver. The
+    # rescue never leaves the initramfs, so without it a USB keyboard never works.
+    local -a drv_args=()
+    modinfo -k "$kver" -n thunderbolt_apple >/dev/null 2>&1 && drv_args=(--add-drivers thunderbolt_apple)
     if ! dracut --force --quiet --no-hostonly-cmdline \
             --add "crypt dm btrfs" \
+            ${drv_args[@]+"${drv_args[@]}"} \
             --omit "plymouth" \
             --install "${inst_args[*]} ${dict_files[*]}" \
             --install-optional "$EXTRA_TOOLS" \
@@ -280,6 +286,7 @@ cmd_build() {
     # partition and the bus (nvme-apple and simple-pm-bus on a Mac). Built-ins
     # need no file.
     local m mods=(dm_crypt btrfs) p
+    modinfo -k "$kver" -n thunderbolt_apple >/dev/null 2>&1 && mods+=(thunderbolt_apple)
     p=$(readlink -f "/sys/class/block/$disk/device" 2>/dev/null || true)
     while [ -n "$p" ] && [ "$p" != "/sys" ] && [ "$p" != "/sys/devices" ] && [ "$p" != "/" ]; do
         if [ -e "$p/driver/module" ]; then

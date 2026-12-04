@@ -2824,8 +2824,14 @@ add_dracutmodules+=" crypt dm btrfs "
 # the initramfs = an unopenable root at boot, so force it explicitly.
 # (add_drivers only warns if a name is builtin/absent — safe everywhere.)
 add_drivers+=" dm-crypt "
+# A USB keyboard at the passphrase prompt. Since kernel 7.2 the M1/M2/M3 device
+# trees link every USB-C port to a Thunderbolt node, and the kernel holds the
+# whole USB stack until that node's driver, thunderbolt_apple, has started.
+# Fedora's initramfs does not carry it, so USB came up only after the root was
+# unlocked: an external keyboard was dead at the prompt. Absent before 7.2.
+add_drivers+=" thunderbolt_apple "
 DRACUT_CONF
-log "    Created /etc/dracut.conf.d/99-luks.conf (crypt+dm+btrfs modules, dm-crypt driver pinned)"
+log "    Created /etc/dracut.conf.d/99-luks.conf (crypt+dm+btrfs modules, dm-crypt and thunderbolt_apple pinned)"
 
 # ═══════════════════════════════════════════════════════════════════════════════
 # STEP 7: Rebuild Initramfs + Update BLS + Rebuild GRUB (in chroot)

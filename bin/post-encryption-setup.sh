@@ -45,6 +45,8 @@
 #      the first passphrase prompt was visible. --keep-splash-off (or
 #      RESTORE_SPLASH=0 in the config file) leaves it off for good.
 #      Gives the files the deploy wrote their SELinux labels, if any lack one.
+#      Puts thunderbolt_apple in the initramfs, so a USB keyboard works at the
+#      passphrase prompt on kernel 7.2 and later; rebuilds it if that changed.
 #   4. Verifies the result and prints a summary: root on LUKS, crypt support
 #      in the initramfs, swap only in RAM or encrypted, no failed units.
 #
@@ -344,6 +346,47 @@ else
 fi
 
 # ============================================================================
+hdr "3d. USB keyboard at the passphrase prompt (kernel 7.2 and later)"
+# ============================================================================
+# Since 7.2 the M1/M2/M3 device trees link every USB-C port to a Thunderbolt
+# node, and the kernel holds the USB stack until thunderbolt_apple has started.
+# Without it in the initramfs USB comes up only after the root is unlocked, so
+# an external keyboard is dead at the prompt (a Mac mini or Studio has no
+# other). Installs made before 4.2.0 lack the line. Idempotent.
+LUKS_DRACUT=/etc/dracut.conf.d/99-luks.conf
+TB_KVERS=()
+for d in /usr/lib/modules/*/; do
+    v=$(/usr/bin/basename "$d")
+    /usr/sbin/modinfo -k "$v" -n thunderbolt_apple >/dev/null 2>&1 && TB_KVERS+=("$v")
+done
+if [ "${#TB_KVERS[@]}" -eq 0 ]; then
+    ok "no installed kernel has thunderbolt_apple (all older than 7.2) — nothing to do"
+elif [ ! -f "$LUKS_DRACUT" ]; then
+    warn "$LUKS_DRACUT not found — was this box encrypted by luks-deploy.sh?"
+elif TB_CONF=$("$GREP" -lsE '^[^#]*thunderbolt_apple' /etc/dracut.conf.d/*.conf); then
+    # Also the line the FAQ gives for doing it by hand, in a file of its own.
+    ok "already in the initramfs config: $(echo "$TB_CONF" | /usr/bin/tr '\n' ' ')"
+else
+    printf '%s\n' "" \
+        "# Added by post-encryption-setup.sh: a USB keyboard at the passphrase prompt." \
+        "# Kernel 7.2+ holds USB until thunderbolt_apple starts (README, FAQ)." \
+        'add_drivers+=" thunderbolt_apple "' >> "$LUKS_DRACUT"
+    ok "$LUKS_DRACUT: added thunderbolt_apple"
+    for v in "${TB_KVERS[@]}"; do
+        if [ ! -f "/boot/initramfs-$v.img" ]; then continue; fi
+        if /usr/bin/dracut -q -f "/boot/initramfs-$v.img" "$v" >/dev/null 2>&1; then
+            ok "initramfs rebuilt: $v"
+        else
+            err "dracut could not rebuild /boot/initramfs-$v.img"; FAILS=$((FAILS+1))
+        fi
+    done
+    # The boot tripwire, if installed, would report the rebuilt images at the
+    # next boot; record them now, as its kernel-install hook does.
+    TRIPWIRE=/usr/local/sbin/asahilocker-boot-tripwire
+    [ -x "$TRIPWIRE" ] && "$TRIPWIRE" record --auto post-encryption-setup >/dev/null 2>&1
+fi
+
+# ============================================================================
 hdr "4. Verification"
 # ============================================================================
 echo "  --- is root actually LUKS-encrypted? ---"
@@ -374,6 +417,13 @@ if "$GREP" -qE 'cryptsetup|dm-crypt' <<< "$INITRD_LIST"; then
     ok "initramfs-${KVER}.img contains crypt support"
 else
     warn "could not confirm crypt support in initramfs-${KVER}.img (lsinitrd unavailable, or crypt genuinely missing — check manually)"
+fi
+if /usr/sbin/modinfo -k "$KVER" -n thunderbolt_apple >/dev/null 2>&1; then
+    if "$GREP" -q 'thunderbolt_apple' <<< "$INITRD_LIST"; then
+        ok "initramfs-${KVER}.img contains thunderbolt_apple: a USB keyboard works at the prompt"
+    else
+        warn "initramfs-${KVER}.img lacks thunderbolt_apple: a USB keyboard will be dead at the prompt"
+    fi
 fi
 
 echo "  --- swap: RAM-only or encrypted? ---"
