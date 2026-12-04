@@ -96,7 +96,7 @@ FAQ](docs/FAQ.md#why-is-boot-left-unencrypted) has the measurements.
   `luksFormat` on the same Mac (on a Mac with 8 GB, 2 GiB x 8 by default:
   twice the work). Measured on your machine, enforced at run
   time. No profile, flag or code path goes below stock, and none uses pbkdf2.
-- **Tested where you can check it.** Eight test suites, 187 checks, run on
+- **Tested where you can check it.** Eight test suites, 195 checks, run on
   every push on GitHub's runners, the core of them on aarch64: the real
   encrypt, hard-kill, repair and resume sequence against a loop device, the
   partition menus on a two-install disk, the boot guards upgraded over the
