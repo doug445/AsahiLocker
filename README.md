@@ -34,8 +34,8 @@ across M1, M2 and M3 and their Pro / Max / Ultra variants. Nothing in the
 tooling is model-specific: partitions, subvolumes, the boot layout, the disk's
 sector size and the initramfs contents are all read at run time. Which machines
 are verified, which are expected to work, and what changes on a desktop (a
-Bluetooth keyboard cannot type the passphrase, and since kernel 7.2 a USB one
-needs 4.2.0 or later; there is no battery to ride out a mains dip) is in **[docs/COMPATIBILITY.md](docs/COMPATIBILITY.md)**. M4 and
+Bluetooth keyboard cannot type the passphrase, and since kernel 7.2 one on a
+USB-C port needs 4.2.1 or later; there is no battery to ride out a mains dip) is in **[docs/COMPATIBILITY.md](docs/COMPATIBILITY.md)**. M4 and
 later (M4 Pro and Max, M5, the A18 Pro MacBook Neo) are not claimed: the
 kernel ships their device trees, but Asahi does not boot them yet.
 
@@ -292,7 +292,7 @@ Full walkthrough: **[docs/INSTALL.md](docs/INSTALL.md)**
 ## Tested
 
 **On every push**, on GitHub's runners ([CI](https://github.com/doug445/AsahiLocker/actions/workflows/lint.yml)),
-eight suites, 187 checks; the loop-device ones on aarch64:
+eight suites, 195 checks; the loop-device ones on aarch64:
 
 | Suite | What it proves |
 |---|---|
@@ -301,7 +301,7 @@ eight suites, 187 checks; the loop-device ones on aarch64:
 | [`luks-mount-test.sh`](tests/luks-mount-test.sh) | `luks-mount.sh` on a plain and an encrypted loop-image install |
 | [`boot-guards-test.sh`](tests/boot-guards-test.sh) | The boot guards installed over 3.1.0's under a real systemd, an overwrite of the ESP stub undone, a re-run, removal |
 | [`boot-tripwire-test.sh`](tests/boot-tripwire-test.sh) | Tampering with a `/boot` tree reported by path, and never recorded over until accepted; what changes at every boot ignored; the kernel-install plugin; the live-USB `verify` |
-| [`deploy-checks-test.sh`](tests/deploy-checks-test.sh) | The default KDF per Mac, the plain-swap check, the lower-case typed words |
+| [`deploy-checks-test.sh`](tests/deploy-checks-test.sh) | The default KDF per Mac, the plain-swap check, the lower-case typed words, the USB-C drivers in every initramfs |
 | [`cli-smoke-test.sh`](tests/cli-smoke-test.sh), [`uboot-efivar-test.sh`](tests/uboot-efivar-test.sh) | Every script's command line; the U-Boot variable-file editor |
 
 **Every release since 2.1.0**, end to end in a KVM guest running the official
@@ -316,7 +316,7 @@ boot ([docs/TESTED-SYSTEMS.md](docs/TESTED-SYSTEMS.md) has each run).
 | MacBook Pro 14" (M2 Pro) | [Isaza20](https://github.com/Isaza20) | RAM rescue | issue [#10](https://github.com/doug445/AsahiLocker/issues/10): encrypted, boots with the passphrase, boot guards enabled |
 | MacBook Pro 14" (M2 Max) | [piscisaureus](https://github.com/piscisaureus) | RAM rescue | issues [#7](https://github.com/doug445/AsahiLocker/issues/7), [#8](https://github.com/doug445/AsahiLocker/issues/8), [#9](https://github.com/doug445/AsahiLocker/issues/9), fixed in 3.1.0 |
 | MacBook Air (M1), MacBook Pro 13" (M1) | [kernelzeroday](https://github.com/kernelzeroday) | RAM rescue (her builder) | [PR #5](https://github.com/doug445/AsahiLocker/pull/5) |
-| MacBook Pro 14" (M2 Max), MacBook Pro 16" (M1 Pro), MacBook Air 13" (M2) | the author | in place, in daily use | [docs/TESTED-SYSTEMS.md](docs/TESTED-SYSTEMS.md) |
+| MacBook Pro 14" (M2 Max), MacBook Pro 16" (M1 Pro), MacBook Air 13" (M2) | the author | live USB, in daily use | [docs/TESTED-SYSTEMS.md](docs/TESTED-SYSTEMS.md) |
 
 Every other M-series Mac, and what is known about each:
 [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md). **Run it on yours?** [Report

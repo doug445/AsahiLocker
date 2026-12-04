@@ -76,9 +76,9 @@ the machine.
   laptops), `hid-apple`, `dwc3-apple` + `xhci-plat-hcd` (USB). Verified by
   `lsinitrd` on the M1 Pro above. Since kernel 7.2 that is not enough for USB:
   the device trees link every USB-C port to a Thunderbolt controller, and USB
-  waits for its driver, `thunderbolt_apple`, which the distro's initramfs
-  lacks ([FAQ](FAQ.md#my-usb-keyboard-does-nothing-at-the-passphrase-prompt)). The deploy's own dracut config
-  adds `crypt dm btrfs`, pins `dm-crypt` and, from 4.2.0, `thunderbolt_apple`;
+  waits for its drivers, `thunderbolt_apple` among them, which the distro's
+  initramfs lacks ([FAQ](FAQ.md#my-usb-keyboard-does-nothing-at-the-passphrase-prompt)). The deploy's own dracut config
+  adds `crypt dm btrfs`, pins `dm-crypt` and, from 4.2.1, the four USB-C drivers;
   its verification pass checks that an input driver is present.
 - **Power.** The battery check walks `/sys/class/power_supply` and applies only
   where a battery exists. On a desktop it finds none and moves on.
@@ -97,9 +97,9 @@ they change the operating conditions in ways the script cannot detect:
    charging cable enumerates as USB HID and works) before the first encrypted
    boot, and keep one within reach after. The deploy's initramfs check will
    report `OK` here, because the USB driver *is* present; it has no way to know
-   your only keyboard is wireless. On kernel 7.2 and later a USB keyboard also
-   needs 4.2.0 or later: a machine encrypted by an earlier release has no
-   working keyboard at the prompt until `post-encryption-setup.sh` has been run
+   your only keyboard is wireless. On kernel 7.2 and later a keyboard on a
+   USB-C port also needs 4.2.1 or later: a machine encrypted by an earlier
+   release has no working keyboard there until `post-encryption-setup.sh` has been run
    again ([FAQ](FAQ.md#my-usb-keyboard-does-nothing-at-the-passphrase-prompt)). Do that before rebooting into 7.2.
 2. **No battery means no buffer.** The script refuses to run on a laptop below
    50% without AC because power loss mid-encryption is the worst case. A desktop

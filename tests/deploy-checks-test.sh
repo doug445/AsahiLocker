@@ -40,10 +40,11 @@
 #      capitals means Caps Lock is on: it is answered with a warning and the
 #      question is asked again (at most five times); any other answer, Enter
 #      alone or closed input is a no.
-#   4. thunderbolt_apple in the initramfs: the 99-luks.conf the deploy writes,
-#      read the way dracut reads it, pins dm-crypt and thunderbolt_apple; the
-#      RAM rescue and post-encryption-setup.sh still ask for the module. Since
-#      kernel 7.2 a USB keyboard is dead at the passphrase prompt without it.
+#   4. The USB-C drivers in the initramfs: the 99-luks.conf the deploy writes,
+#      read the way dracut reads it, pins dm-crypt and all four (dwc3-apple,
+#      reset-apple-cio, thunderbolt_apple, sn201202x); the RAM rescue and
+#      post-encryption-setup.sh use the same four. Since kernel 7.2 a USB
+#      keyboard on a USB-C port is dead at the passphrase prompt without them.
 #
 # The functions are the shipped code, pulled out of bin/luks-deploy.sh.
 # Run as an ordinary user:  bash tests/deploy-checks-test.sh
@@ -162,31 +163,34 @@ confirm 1 "Enter alone"                               '\n'
 confirm 1 "input already closed"                      ''
 confirm 1 "capitals for ever stop after five"         'ENCRYPT\nENCRYPT\nENCRYPT\nENCRYPT\nENCRYPT\nENCRYPT\nencrypt\n'
 
-echo "== 4. thunderbolt_apple reaches the initramfs (USB keyboard at the prompt) =="
+echo "== 4. the USB-C drivers reach the initramfs (USB keyboard at the prompt) =="
+USBC="dwc3_apple reset_apple_cio thunderbolt_apple sn201202x"
 BIN=$(dirname "$SRC")
 # The heredoc the deploy writes to /etc/dracut.conf.d/99-luks.conf, sourced as
 # dracut sources it.
 sed -n "/^cat > \/mnt\/etc\/dracut.conf.d\/99-luks.conf <<'DRACUT_CONF'/,/^DRACUT_CONF\$/p" "$SRC" \
     | sed '1d;$d' > "$WORK/99-luks.conf"
 if [ -s "$WORK/99-luks.conf" ]; then
-    drv=$(add_drivers=''; . "$WORK/99-luks.conf"; echo "$add_drivers")
-    for m in dm-crypt thunderbolt_apple; do
+    drv=$(add_drivers=''; . "$WORK/99-luks.conf"; echo "$add_drivers" | tr '-' '_')
+    for m in dm_crypt $USBC; do
         if grep -qw -- "$m" <<< "$drv"; then pass "99-luks.conf pins $m"
         else fail "99-luks.conf does not pin $m (add_drivers='$drv')"; fi
     done
 else
     fail "could not extract the 99-luks.conf heredoc from $SRC"
 fi
-if grep -qE -- '--add-drivers thunderbolt_apple' "$BIN/ram-rescue.sh" \
-   && grep -qE 'mods\+=\(thunderbolt_apple\)' "$BIN/ram-rescue.sh"; then
-    pass "the RAM rescue builds in thunderbolt_apple and checks the image for it"
+for f in ram-rescue.sh post-encryption-setup.sh; do
+    if grep -qx "USBC_DRIVERS=\"$USBC\"" "$BIN/$f"; then
+        pass "$f uses the same four USB-C drivers"
+    else
+        fail "$f: USBC_DRIVERS is not \"$USBC\""
+    fi
+done
+if grep -qF -- '--add-drivers "$usbc"' "$BIN/ram-rescue.sh" \
+   && grep -qF 'mods+=("$m")' "$BIN/ram-rescue.sh"; then
+    pass "the RAM rescue builds them in and checks the image for them"
 else
-    fail "the RAM rescue no longer builds in or checks for thunderbolt_apple"
-fi
-if grep -qF "'add_drivers+=\" thunderbolt_apple \"'" "$BIN/post-encryption-setup.sh"; then
-    pass "post-encryption-setup.sh adds thunderbolt_apple to an older install"
-else
-    fail "post-encryption-setup.sh no longer adds thunderbolt_apple"
+    fail "the RAM rescue no longer builds in or checks for the USB-C drivers"
 fi
 
 echo

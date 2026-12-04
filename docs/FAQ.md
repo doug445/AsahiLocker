@@ -189,23 +189,31 @@ Silicon sibling of it.
 ## My USB keyboard does nothing at the passphrase prompt
 
 Kernel 7.2 changed the device trees of every M1, M2 and M3 Mac: each USB-C
-port is now linked to a Thunderbolt controller, and the kernel holds the whole
-USB stack until that controller's driver, `thunderbolt_apple`, has started.
-Fedora Asahi's initramfs does not carry that driver, so USB comes up only once
-the root is unlocked: after the prompt it was needed for. Nothing fails and
-nothing is logged. Measured on an M2 Max: USB was up 1.9 s into boot with the
-driver in the initramfs, and only after the passphrase without it.
+port is now linked to a Thunderbolt controller, and the kernel holds the port's
+USB until that controller's drivers have started. Fedora Asahi's initramfs
+lacks `thunderbolt_apple`, and carries `dwc3-apple` and `reset-apple-cio` only
+when they happened to be loaded, so USB comes up once the root is unlocked:
+after the prompt it was needed for. Nothing fails and nothing is logged.
+Measured on an M2 Max: USB was up 1.9 s into boot with the drivers in the
+initramfs, and only after the passphrase without them.
 
-On a MacBook the built-in keyboard still works; it is not on USB. On a Mac
-mini, Mac Studio, iMac or Mac Pro a USB keyboard is usually the only one, and
-an encrypted root on 7.2 or later cannot be unlocked from it. Picking an older
-kernel in GRUB does not help: m1n1 gives every kernel the device tree of the
-most recently installed one. (A USB-A port on some desktops sits on a separate
-PCIe controller and may work; that has not been tested.)
+It is the USB-C ports. On a MacBook the built-in keyboard still works; it is
+not on USB. A port on a separate PCIe USB controller works too: the two plain
+rear ports of the four-port M1 iMac (tested in #77 below), and very likely the
+USB-A ports of the M1 and M2 Mac mini (not tested). On a
+desktop with its keyboard on a USB-C (Thunderbolt) port, or with no other port
+(the two-port iMac), an encrypted root on 7.2 or later cannot be unlocked.
+Picking an older kernel in GRUB does not help: m1n1 gives every kernel the
+device tree of the most recently installed one.
 
-From 4.2.0 the deploy and the RAM rescue put the driver in the initramfs. On a
-machine encrypted by an earlier release, run the setup again; it adds the line
-and rebuilds every initramfs:
+Asahi has it: reported in asahi-scripts
+[#77](https://github.com/AsahiLinux/asahi-scripts/issues/77), fixed in
+[PR #79](https://github.com/AsahiLinux/asahi-scripts/pull/79), not yet in a
+Fedora package at the time of writing. AsahiLocker uses the same four drivers
+as that fix. From 4.2.1 the deploy and the RAM rescue put them in the
+initramfs (4.2.0 had `thunderbolt_apple` alone). On a machine encrypted by an
+earlier release, run the setup again; it adds what is missing and rebuilds
+every initramfs:
 
 ```bash
 sudo ./AsahiLocker/bin/post-encryption-setup.sh
@@ -214,11 +222,12 @@ sudo ./AsahiLocker/bin/post-encryption-setup.sh
 Or by hand, on any Fedora Asahi install:
 
 ```bash
-echo 'add_drivers+=" thunderbolt_apple "' | sudo tee /etc/dracut.conf.d/90-thunderbolt-apple.conf
+echo 'add_drivers+=" dwc3-apple reset-apple-cio thunderbolt_apple sn201202x "' | sudo tee /etc/dracut.conf.d/90-thunderbolt-apple.conf
 sudo dracut --regenerate-all --force
 ```
 
-On a desktop, do it before the first reboot into 7.2 or later.
+On a desktop, do it before the first reboot into 7.2 or later. Once
+`dracut-asahi` carries the fix, the extra line does no harm.
 
 ## How do I check what I actually ended up with?
 

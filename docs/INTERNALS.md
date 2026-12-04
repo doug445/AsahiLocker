@@ -50,7 +50,8 @@ pinning it (fstab, snapshots, backup configs) keeps working.
 /boot/loader/entries/*   + rd.luks.uuid + rd.luks.name on EVERY entry's options line
 /etc/dracut.conf.d/99-luks.conf   (new) add_dracutmodules+=" crypt dm btrfs "
                                         add_drivers+=" dm-crypt "
-                                        add_drivers+=" thunderbolt_apple "   (USB keyboard at the prompt, kernel 7.2+)
+                                        add_drivers+=" dwc3-apple reset-apple-cio thunderbolt_apple sn201202x "
+                                          (a keyboard on a USB-C port at the prompt, kernel 7.2+)
 /boot/initramfs-*.img      rebuilt for every installed kernel
 ```
 

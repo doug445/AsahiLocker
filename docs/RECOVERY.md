@@ -144,7 +144,7 @@ echo " rd.luks.uuid=$LUKS_UUID rd.luks.name=$LUKS_UUID=fedora_crypt" >> /etc/ker
 # dracut modules
 echo 'add_dracutmodules+=" crypt dm btrfs "' > /etc/dracut.conf.d/99-luks.conf
 echo 'add_drivers+=" dm-crypt "' >> /etc/dracut.conf.d/99-luks.conf
-echo 'add_drivers+=" thunderbolt_apple "' >> /etc/dracut.conf.d/99-luks.conf   # USB keyboard, kernel 7.2+
+echo 'add_drivers+=" dwc3-apple reset-apple-cio thunderbolt_apple sn201202x "' >> /etc/dracut.conf.d/99-luks.conf   # USB-C keyboard, kernel 7.2+
 
 # rebuild every initramfs
 dracut --regenerate-all --force

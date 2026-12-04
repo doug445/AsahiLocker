@@ -2826,12 +2826,14 @@ add_dracutmodules+=" crypt dm btrfs "
 add_drivers+=" dm-crypt "
 # A USB keyboard at the passphrase prompt. Since kernel 7.2 the M1/M2/M3 device
 # trees link every USB-C port to a Thunderbolt node, and the kernel holds the
-# whole USB stack until that node's driver, thunderbolt_apple, has started.
-# Fedora's initramfs does not carry it, so USB came up only after the root was
-# unlocked: an external keyboard was dead at the prompt. Absent before 7.2.
-add_drivers+=" thunderbolt_apple "
+# whole USB stack until that node's drivers have started. Fedora's initramfs
+# lacks thunderbolt_apple, and has dwc3-apple and reset-apple-cio only when
+# they happened to be loaded, so USB came up after the root was unlocked: an
+# external keyboard was dead at the prompt. The list is the one in Asahi's own
+# fix (asahi-scripts PR #79). Absent before 7.2; add_drivers then only warns.
+add_drivers+=" dwc3-apple reset-apple-cio thunderbolt_apple sn201202x "
 DRACUT_CONF
-log "    Created /etc/dracut.conf.d/99-luks.conf (crypt+dm+btrfs modules, dm-crypt and thunderbolt_apple pinned)"
+log "    Created /etc/dracut.conf.d/99-luks.conf (crypt+dm+btrfs modules, dm-crypt and the USB-C drivers pinned)"
 
 # ═══════════════════════════════════════════════════════════════════════════════
 # STEP 7: Rebuild Initramfs + Update BLS + Rebuild GRUB (in chroot)

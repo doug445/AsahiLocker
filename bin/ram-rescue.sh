@@ -86,6 +86,9 @@ REQ_TOOLS="bash cryptsetup btrfs sgdisk partprobe partx blockdev blkid lsblk
   modinfo od install which lsinitrd dmesg id chcon"
 # Not called by luks-deploy.sh; there for repairs by hand at the rescue prompt.
 EXTRA_TOOLS="dd truncate uniq less vi dmsetup wipefs e2fsck fuser"
+# Kernel 7.2+: the USB-C ports need these before USB starts (a keyboard on a
+# USB-C port); the list in Asahi's own fix, asahi-scripts PR #79.
+USBC_DRIVERS="dwc3_apple reset_apple_cio thunderbolt_apple sn201202x"
 
 # ─── Small helpers ───────────────────────────────────────────────────────────
 src_dev() {
@@ -245,11 +248,16 @@ cmd_build() {
     local dracut_log="$stage/dracut.log"
     local -a inst_args=()
     for t in $REQ_TOOLS; do inst_args+=("$(command -v "$t")"); done
-    # thunderbolt_apple (kernel 7.2 and later): the M1/M2/M3 device trees link
-    # every USB-C port to a Thunderbolt node, and USB waits for its driver. The
-    # rescue never leaves the initramfs, so without it a USB keyboard never works.
+    # The USB-C drivers (kernel 7.2 and later): the M1/M2/M3 device trees link
+    # every USB-C port to a Thunderbolt node, and USB waits for its drivers. The
+    # rescue never leaves the initramfs, so without them a USB keyboard on a
+    # USB-C port never works. Same list as Asahi's fix (asahi-scripts PR #79).
     local -a drv_args=()
-    modinfo -k "$kver" -n thunderbolt_apple >/dev/null 2>&1 && drv_args=(--add-drivers thunderbolt_apple)
+    local d usbc=""
+    for d in $USBC_DRIVERS; do
+        modinfo -k "$kver" -n "$d" >/dev/null 2>&1 && usbc+=" $d"
+    done
+    [ -n "$usbc" ] && drv_args=(--add-drivers "$usbc")
     if ! dracut --force --quiet --no-hostonly-cmdline \
             --add "crypt dm btrfs" \
             ${drv_args[@]+"${drv_args[@]}"} \
@@ -286,7 +294,9 @@ cmd_build() {
     # partition and the bus (nvme-apple and simple-pm-bus on a Mac). Built-ins
     # need no file.
     local m mods=(dm_crypt btrfs) p
-    modinfo -k "$kver" -n thunderbolt_apple >/dev/null 2>&1 && mods+=(thunderbolt_apple)
+    for m in $USBC_DRIVERS; do
+        modinfo -k "$kver" -n "$m" >/dev/null 2>&1 && mods+=("$m")
+    done
     p=$(readlink -f "/sys/class/block/$disk/device" 2>/dev/null || true)
     while [ -n "$p" ] && [ "$p" != "/sys" ] && [ "$p" != "/sys/devices" ] && [ "$p" != "/" ]; do
         if [ -e "$p/driver/module" ]; then
