@@ -20,7 +20,7 @@
 <meta property="og:image:width" content="1280">
 <meta property="og:image:height" content="720">
 <meta property="article:published_time" content="2026-10-24">
-<meta property="article:modified_time" content="2026-12-02">
+<meta property="article:modified_time" content="2026-12-03">
 <meta name="twitter:card" content="summary_large_image">
 <script type="application/ld+json">
 {
@@ -32,7 +32,7 @@
       "headline": "Which Apple Silicon Macs work: M1, M2 and M3 compatibility for AsahiLocker",
       "description": "Which Apple Silicon Macs run Fedora Asahi Remix with LUKS2 encryption: the M1, M2 and M3 compatibility matrix, what is verified, what changes on a desktop, and the machines actually tested.",
       "datePublished": "2026-10-24",
-      "dateModified": "2026-12-02",
+      "dateModified": "2026-12-03",
       "image": "https://doug445.github.io/AsahiLocker/asahilocker-logo.jpg",
       "inLanguage": "en",
       "author": {
@@ -100,7 +100,7 @@
     <p class="lede">Which Apple Silicon Macs run Fedora Asahi Remix with LUKS2 encryption: the M1, M2 and M3 compatibility matrix, what is verified, what changes on a desktop, and the machines actually tested.</p>
     <p class="meta">Part of the <a href="../">AsahiLocker guide</a>. This page is
       <a href="https://github.com/doug445/AsahiLocker/blob/main/docs/COMPATIBILITY.md"><code>docs/COMPATIBILITY.md</code></a> from the repository,
-      last changed 2026-12-02.</p>
+      last changed 2026-12-03.</p>
   </div>
 </header>
 
@@ -480,9 +480,12 @@ never assumes either.</li>
 Apple input stack in every initramfs regardless of which Mac built it —
 <code>spi-hid-apple</code> + <code>spi-apple</code> (M1 laptops), <code>dockchannel-hid</code> (M2 and later
 laptops), <code>hid-apple</code>, <code>dwc3-apple</code> + <code>xhci-plat-hcd</code> (USB). Verified by
-<code>lsinitrd</code> on the M1 Pro above. The deploy's own dracut config adds only
-<code>crypt dm btrfs</code> and pins <code>dm-crypt</code>; it leaves input to the distro, and its
-verification pass checks that an input driver is present.</li>
+<code>lsinitrd</code> on the M1 Pro above. Since kernel 7.2 that is not enough for USB:
+the device trees link every USB-C port to a Thunderbolt controller, and USB
+waits for its driver, <code>thunderbolt_apple</code>, which the distro's initramfs
+lacks (<a href="../faq/#my-usb-keyboard-does-nothing-at-the-passphrase-prompt">FAQ</a>). The deploy's own dracut config
+adds <code>crypt dm btrfs</code>, pins <code>dm-crypt</code> and, from 4.2.0, <code>thunderbolt_apple</code>;
+its verification pass checks that an input driver is present.</li>
 <li>
 <strong>Power.</strong> The battery check walks <code>/sys/class/power_supply</code> and applies only
 where a battery exists. On a desktop it finds none and moves on.</li>
@@ -502,7 +505,10 @@ the LUKS prompt. <strong>Plug a keyboard in over USB</strong> (a Magic Keyboard 
 charging cable enumerates as USB HID and works) before the first encrypted
 boot, and keep one within reach after. The deploy's initramfs check will
 report <code>OK</code> here, because the USB driver <em>is</em> present; it has no way to know
-your only keyboard is wireless.</li>
+your only keyboard is wireless. On kernel 7.2 and later a USB keyboard also
+needs 4.2.0 or later: a machine encrypted by an earlier release has no
+working keyboard at the prompt until <code>post-encryption-setup.sh</code> has been run
+again (<a href="../faq/#my-usb-keyboard-does-nothing-at-the-passphrase-prompt">FAQ</a>). Do that before rebooting into 7.2.</li>
 <li>
 <strong>No battery means no buffer.</strong> The script refuses to run on a laptop below
 50% without AC because power loss mid-encryption is the worst case. A desktop
@@ -614,7 +620,7 @@ of these is a boot.</p>
       <a href="https://github.com/doug445/AsahiLocker/releases">Releases</a> ·
       <a href="https://github.com/doug445/AsahiLocker/issues">Issues</a></p>
     <p>Unofficial. Not affiliated with or endorsed by Asahi Linux, the Fedora Project or Apple.</p>
-    <p>Copyright © 2026 William MacKinnon. Code under the MIT licence. Page last updated 2026-12-02.</p>
+    <p>Copyright © 2026 William MacKinnon. Code under the MIT licence. Page last updated 2026-12-03.</p>
   </div>
 </footer>
 
