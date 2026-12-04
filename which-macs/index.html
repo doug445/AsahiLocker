@@ -482,9 +482,9 @@ Apple input stack in every initramfs regardless of which Mac built it —
 laptops), <code>hid-apple</code>, <code>dwc3-apple</code> + <code>xhci-plat-hcd</code> (USB). Verified by
 <code>lsinitrd</code> on the M1 Pro above. Since kernel 7.2 that is not enough for USB:
 the device trees link every USB-C port to a Thunderbolt controller, and USB
-waits for its driver, <code>thunderbolt_apple</code>, which the distro's initramfs
-lacks (<a href="../faq/#my-usb-keyboard-does-nothing-at-the-passphrase-prompt">FAQ</a>). The deploy's own dracut config
-adds <code>crypt dm btrfs</code>, pins <code>dm-crypt</code> and, from 4.2.0, <code>thunderbolt_apple</code>;
+waits for its drivers, <code>thunderbolt_apple</code> among them, which the distro's
+initramfs lacks (<a href="../faq/#my-usb-keyboard-does-nothing-at-the-passphrase-prompt">FAQ</a>). The deploy's own dracut config
+adds <code>crypt dm btrfs</code>, pins <code>dm-crypt</code> and, from 4.2.1, the four USB-C drivers;
 its verification pass checks that an input driver is present.</li>
 <li>
 <strong>Power.</strong> The battery check walks <code>/sys/class/power_supply</code> and applies only
@@ -505,9 +505,9 @@ the LUKS prompt. <strong>Plug a keyboard in over USB</strong> (a Magic Keyboard 
 charging cable enumerates as USB HID and works) before the first encrypted
 boot, and keep one within reach after. The deploy's initramfs check will
 report <code>OK</code> here, because the USB driver <em>is</em> present; it has no way to know
-your only keyboard is wireless. On kernel 7.2 and later a USB keyboard also
-needs 4.2.0 or later: a machine encrypted by an earlier release has no
-working keyboard at the prompt until <code>post-encryption-setup.sh</code> has been run
+your only keyboard is wireless. On kernel 7.2 and later a keyboard on a
+USB-C port also needs 4.2.1 or later: a machine encrypted by an earlier
+release has no working keyboard there until <code>post-encryption-setup.sh</code> has been run
 again (<a href="../faq/#my-usb-keyboard-does-nothing-at-the-passphrase-prompt">FAQ</a>). Do that before rebooting into 7.2.</li>
 <li>
 <strong>No battery means no buffer.</strong> The script refuses to run on a laptop below

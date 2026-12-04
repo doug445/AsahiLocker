@@ -237,7 +237,7 @@ cat /etc/dracut.conf.d/99-luks.conf          <span class="pl-c"><span class="pl-
 <span class="pl-c"><span class="pl-c">#</span> dracut modules</span>
 <span class="pl-c1">echo</span> <span class="pl-s"><span class="pl-pds">'</span>add_dracutmodules+=" crypt dm btrfs "<span class="pl-pds">'</span></span> <span class="pl-k">&gt;</span> /etc/dracut.conf.d/99-luks.conf
 <span class="pl-c1">echo</span> <span class="pl-s"><span class="pl-pds">'</span>add_drivers+=" dm-crypt "<span class="pl-pds">'</span></span> <span class="pl-k">&gt;&gt;</span> /etc/dracut.conf.d/99-luks.conf
-<span class="pl-c1">echo</span> <span class="pl-s"><span class="pl-pds">'</span>add_drivers+=" thunderbolt_apple "<span class="pl-pds">'</span></span> <span class="pl-k">&gt;&gt;</span> /etc/dracut.conf.d/99-luks.conf   <span class="pl-c"><span class="pl-c">#</span> USB keyboard, kernel 7.2+</span>
+<span class="pl-c1">echo</span> <span class="pl-s"><span class="pl-pds">'</span>add_drivers+=" dwc3-apple reset-apple-cio thunderbolt_apple sn201202x "<span class="pl-pds">'</span></span> <span class="pl-k">&gt;&gt;</span> /etc/dracut.conf.d/99-luks.conf   <span class="pl-c"><span class="pl-c">#</span> USB-C keyboard, kernel 7.2+</span>
 
 <span class="pl-c"><span class="pl-c">#</span> rebuild every initramfs</span>
 dracut --regenerate-all --force
