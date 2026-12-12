@@ -80,6 +80,7 @@ On a MacBook, the keyboard backlight is dark while you type the LUKS passphrase.
 
 ```bash
 sudo ./kbd-backlight/install.sh               # install, rebuild every initramfs, verify
+sudo ./kbd-backlight/install.sh --always-on   # the same, and keep it at 100% after boot
 sudo ./kbd-backlight/install.sh --uninstall
 ./kbd-backlight/install.sh --check            # status (sudo also inspects each image)
 ```
@@ -87,6 +88,8 @@ sudo ./kbd-backlight/install.sh --uninstall
 **Why it is dark:** the backlight is a PWM LED (`pwm-apple` + `leds-pwm`). The stock Asahi dracut configuration does not put either driver in the initramfs, so the LED does not exist until the root is unlocked.
 
 **What it installs:** a dracut module, `/usr/lib/dracut/modules.d/90asahi-kbd-backlight/`. It adds the two drivers and one udev rule, `ATTR{brightness}="$attr{max_brightness}"`, which runs in the initramfs only. It also adds `/etc/dracut.conf.d/90-asahi-kbd-backlight.conf`, so kernel updates include the module. After unlock, `systemd-backlight` and the desktop control the backlight as usual.
+
+**`--always-on`:** after unlock, `systemd-backlight` restores the brightness saved at the last shutdown, so a saved 0 turns the keys dark again. This option adds the same rule to the real root (`/etc/udev/rules.d/90-asahi-kbd-backlight-always-on.rules`) and masks `systemd-backlight@leds:kbd_backlight.service`, so the keyboard is at 100% after every boot. The screen backlight is not touched. The brightness keys still work until the next boot. `--uninstall` undoes both.
 
 **Images it rebuilds:**
 - Every kernel in `/boot`.

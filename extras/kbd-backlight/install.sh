@@ -35,12 +35,19 @@
 # initramfs dims it, so it stays on for as long as the prompt waits.
 #
 #     sudo ./install.sh               install, rebuild every initramfs, verify
+#     sudo ./install.sh --always-on   the same, and keep it at 100% after boot
 #     sudo ./install.sh --uninstall   remove, rebuild every initramfs
 #     ./install.sh --check            status only (sudo to inspect images)
 #
 # Every kernel in /boot is rebuilt, and so is the 0-rescue image: with the
 # dracut arguments it was first built with (read from the image itself), to
 # .new, checked, and only then swapped in. A host-only rescue stays host-only.
+#
+# --always-on: after unlock, systemd-backlight restores the brightness saved
+# at the last shutdown; if that was 0 the keys go dark again. This adds the
+# same rule to the real root and masks systemd-backlight for the keyboard
+# LED, so it is at 100% after every boot. Brightness keys still work until
+# the next boot. --uninstall undoes it.
 # ============================================================================
 set -euo pipefail
 
@@ -49,6 +56,8 @@ SRC="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/dracut/90${NAME}"
 MOD_DEST="/usr/lib/dracut/modules.d/90${NAME}"
 CONF_DEST="/etc/dracut.conf.d/90-${NAME}.conf"
 RULE="90-${NAME}.rules"
+ROOT_RULE="/etc/udev/rules.d/90-${NAME}-always-on.rules"
+BL_UNIT="systemd-backlight@leds:kbd_backlight.service"
 
 if [[ -t 1 ]]; then C_G=$'\e[32m'; C_Y=$'\e[33m'; C_R=$'\e[31m'; C_B=$'\e[1m'; C_N=$'\e[0m'
 else C_G=""; C_Y=""; C_R=""; C_B=""; C_N=""; fi
@@ -59,14 +68,16 @@ die()  { printf '  %s✗%s %s\n' "$C_R" "$C_N" "$*" >&2; exit 1; }
 
 # Strict arguments: anything unrecognised is an error, never an install.
 MODE="install"
+ALWAYS_ON=0
 case "${1:-}" in
     "")          ;;
+    --always-on) MODE="install"; ALWAYS_ON=1;;
     --uninstall) MODE="uninstall";;
     --check)     MODE="check";;
     -h|--help)
-        /usr/bin/sed -n '/^# extras\/kbd-backlight\/install.sh — /,/^# .new, checked/p' "${BASH_SOURCE[0]}" | /usr/bin/sed 's/^# \{0,1\}//'
+        /usr/bin/sed -n '/^# extras\/kbd-backlight\/install.sh — /,/^# the next boot. --uninstall/p' "${BASH_SOURCE[0]}" | /usr/bin/sed 's/^# \{0,1\}//'
         exit 0 ;;
-    *) die "unknown option: $1 (no argument installs; --uninstall; --check; --help)";;
+    *) die "unknown option: $1 (no argument installs; --always-on; --uninstall; --check; --help)";;
 esac
 [[ $# -le 1 ]] || die "unexpected argument: $2"
 
@@ -177,6 +188,10 @@ status() {
         [[ -e $img && $EUID -eq 0 ]] || continue
         if has_light "$img"; then ok "${img##*/}: lit at LUKS prompt"; else info "${img##*/}: not included"; fi
     done
+    if [[ -f $ROOT_RULE ]]; then ok "always on:     $ROOT_RULE"; else info "always on:     not installed"; fi
+    if [[ $(/usr/bin/readlink "/etc/systemd/system/$BL_UNIT" 2>/dev/null) == /dev/null ]]; then
+        ok "$BL_UNIT: masked"
+    fi
     if [[ -e /sys/class/leds/kbd_backlight ]]; then
         info "kbd_backlight now: $(< /sys/class/leds/kbd_backlight/brightness)/$(< /sys/class/leds/kbd_backlight/max_brightness)"
     fi
@@ -208,12 +223,31 @@ install)
         if has_light "/boot/initramfs-$k.img"; then ok "verified: initramfs-$k.img has both drivers and the rule"
         else die "verification failed: initramfs-$k.img is missing the module or rule."; fi
     fi
+    if (( ALWAYS_ON )); then
+        # shellcheck disable=SC2016  # $attr{} is for udev, not the shell
+        printf '# %s --always-on: keyboard backlight at 100%% after boot too\n%s\n' "$NAME" \
+            'ACTION=="add", SUBSYSTEM=="leds", KERNEL=="kbd_backlight", ATTR{brightness}="$attr{max_brightness}"' \
+            > "$ROOT_RULE"
+        /usr/bin/chmod 644 "$ROOT_RULE"
+        ok "installed $ROOT_RULE"
+        systemctl mask --quiet "$BL_UNIT"
+        ok "masked $BL_UNIT (it would restore a saved 0 over the rule)"
+        udevadm control --reload
+        /usr/bin/cat /sys/class/leds/kbd_backlight/max_brightness > /sys/class/leds/kbd_backlight/brightness
+        ok "keyboard backlight set to 100% now"
+    fi
     ok "done — the keyboard lights at 100% at the next LUKS prompt. Future kernels pick it up automatically."
     ;;
 uninstall)
     /usr/bin/rm -rf -- "$MOD_DEST"
     /usr/bin/rm -f  -- "$CONF_DEST"
     ok "removed $MOD_DEST and $CONF_DEST"
+    if [[ -f $ROOT_RULE ]]; then
+        /usr/bin/rm -f -- "$ROOT_RULE"; udevadm control --reload; ok "removed $ROOT_RULE"
+    fi
+    if [[ $(/usr/bin/readlink "/etc/systemd/system/$BL_UNIT" 2>/dev/null) == /dev/null ]]; then
+        systemctl unmask --quiet "$BL_UNIT"; ok "unmasked $BL_UNIT"
+    fi
     rebuild || die "one or more initramfs rebuilds failed — see above."
     ok "uninstalled."
     ;;
