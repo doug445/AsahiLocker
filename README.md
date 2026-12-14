@@ -210,9 +210,9 @@ one of three:
 
 | Route | Needs | Pick it when |
 |---|---|---|
-| [**A. The built-in RAM rescue**](#a-the-ram-rescue-nothing-to-plug-in) | Nothing extra | Almost always: no stick, no second install |
-| [B. A live USB](#b-a-live-usb) | A Fedora Asahi stick your Mac's U-Boot can see | You already keep one, for repairs and new installs |
-| [C. A second, minimal Asahi install](#c-a-second-asahi-install) | ~20 GB, set up from macOS | You want a whole system to work from |
+| [**A. The built-in RAM rescue**](#a-the-ram-rescue-nothing-to-plug-in) | Nothing extra | Almost always: no stick, no second install. |
+| [B. A live USB](#b-a-live-usb) | A Fedora Asahi stick your Mac's U-Boot can see | You already keep one, for repairs and new installs. |
+| [C. A second, minimal Asahi install](#c-a-second-asahi-install) | ~20 GB, set up from macOS | You want a whole system to work from to encrypt. |
 
 **Check what you download** (optional). Every release is immutable and carries
 a signed attestation from GitHub:
