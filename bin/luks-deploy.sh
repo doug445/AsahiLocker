@@ -2233,6 +2233,10 @@ else
     # Idempotency: if a previous interrupted run already shrank the fs, don't
     # shrink again (each retry would silently eat another 32M until resize max).
     # dump-super reads the fs size straight off the unmounted device.
+    # This check is adapted from asahi-luks-setup,
+    # https://github.com/pjordanandrsn/asahi-luks-setup
+    # Copyright (c) 2026 Jordan Anderson, MIT License: the permission notice
+    # at the top of this file is the same text.
     DEV_BYTES=$(blockdev --getsize64 "$TARGET_ROOT" 2>/dev/null || echo 0)
     FS_BYTES=$(btrfs inspect-internal dump-super "$TARGET_ROOT" 2>/dev/null \
         | awk '/^total_bytes/{print $2; exit}')

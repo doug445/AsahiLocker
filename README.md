@@ -865,6 +865,15 @@ them. Nothing here has changed hands.
   starting, the rescue booted once without encrypting anything, and every
   step of the result checked afterwards. It moved the M2 Pro from expected to
   reported in [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md).
+- **[Jordan Anderson](https://github.com/pjordanandrsn)** — for
+  [asahi-luks-setup](https://github.com/pjordanandrsn/asahi-luks-setup),
+  published in May 2026. A review of it in August 2026 brought several of its
+  hardware-tested lessons into `luks-deploy.sh`: the boot splash taken off so
+  the first passphrase prompt is visible, the check that a keyboard driver is
+  in the initramfs, a passphrase file for unattended runs, a configurable
+  mapper name, `--dry-run`, and a loopback test of the encryption core. These
+  were written for this project's own flow. The check that skips a second
+  btrfs shrink is adapted from his.
 
 ## License and contact
 
