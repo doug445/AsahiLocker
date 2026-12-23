@@ -8,7 +8,6 @@ Description=Refresh LUKS/BitLocker keyslot cache for fastfetch
 OnBootSec=45s
 OnUnitActiveSec=15min
 AccuracySec=1min
-Persistent=true
 
 [Install]
 WantedBy=timers.target

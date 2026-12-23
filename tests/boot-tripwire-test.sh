@@ -112,6 +112,9 @@ if [ "$rc" -eq 1 ]; then pass "status exits 1 while an alert waits"; else fail "
 "$TOOL" check >/dev/null 2>&1
 if [ "$(grep -c 'changed while this' "$ALERT")" -eq 2 ]; then pass "a second boot adds to the alert, it does not replace it"
 else fail "alert after a second check: $(cat "$ALERT")"; fi
+"$TOOL" accept --help >/dev/null 2>&1; rc=$?
+if [ "$rc" -eq 2 ] && [ -s "$ALERT" ]; then pass "'accept --help' accepts nothing"
+else fail "'accept --help': exit $rc, alert $([ -s "$ALERT" ] && echo kept || echo gone)"; fi
 "$TOOL" accept >/dev/null 2>&1
 if [ ! -e "$ALERT" ]; then pass "accept clears the alert"; else fail "alert still there after accept"; fi
 "$TOOL" check >/dev/null 2>&1

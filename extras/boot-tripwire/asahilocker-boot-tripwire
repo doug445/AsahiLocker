@@ -267,6 +267,10 @@ notify() {
         || true
 }
 
+# Nothing after these: "accept --help" used to accept.
+case "${1:-}" in
+    check|status|accept|notify) [ "$#" -eq 1 ] || { usage >&2; exit 2; } ;;
+esac
 case "${1:-}" in
     record)
         need_root record

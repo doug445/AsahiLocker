@@ -71,7 +71,11 @@ grep -q "BootOrder .*0006,0003" <<<"$lst" && ok "list decodes BootOrder" || bad 
 st=$(python3 "$TOOL" --file "$T/v.var" stale)
 [ "$st" = "Boot0006" ] && ok "stale names exactly the vanished entry" || bad "stale: '$st'"
 d=$(python3 "$TOOL" --file "$T/v.var" --dry-run prune-stale) && grep -q "would remove Boot0006" <<<"$d" && ok "dry run removes nothing, says what it would" || bad "dry run: $d"
-python3 "$TOOL" --file "$T/v.var" check >/dev/null && ok "file untouched by the dry run" || bad "dry run changed the file"
+python3 "$TOOL" --file "$T/v.var" prune-stale --dryrun >/dev/null 2>&1; rc=$?
+[ "$rc" -eq 2 ] && ok "a mistyped --dry-run is refused (up to 4.2.2 it pruned)" || bad "prune-stale --dryrun: exit $rc"
+python3 "$TOOL" --file "$T/v.var" prune-stale 0003 >/dev/null 2>&1; rc=$?
+[ "$rc" -eq 2 ] && ok "prune-stale takes no boot number: refused, not ignored" || bad "prune-stale 0003: exit $rc"
+[ "$(python3 "$TOOL" --file "$T/v.var" stale)" = Boot0006 ] && ok "file untouched by all three" || bad "one of them changed the file"
 r=$(python3 "$TOOL" --file "$T/v.var" prune-stale) && grep -q "removed Boot0006" <<<"$r" && ok "prune-stale: $r" || bad "prune: $r"
 python3 "$TOOL" --file "$T/v.var" check >/dev/null && ok "rewritten file parses with a valid CRC and length" || bad "rewritten file invalid"
 lst=$(python3 "$TOOL" --file "$T/v.var" list)

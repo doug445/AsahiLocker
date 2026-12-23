@@ -106,9 +106,10 @@ fi
 # ─── Helpers ─────────────────────────────────────────────────────────────────
 strip_subvol(){ sed 's/\[.*//'; }
 # luks_ancestor <dev> — the crypt mapper somewhere below <dev> (handles a
-# root on LVM-on-LUKS or on a btrfs subvolume: lsblk -s walks the stack down).
+# root on LVM-on-LUKS or on a btrfs subvolume: lsblk -s walks the stack down;
+# -r, or every name below the first comes with the tree drawn in front of it).
 luks_ancestor(){
-  lsblk -sno NAME,TYPE "$1" 2>/dev/null | awk '$2=="crypt"{print $1; exit}'
+  lsblk -srno NAME,TYPE "$1" 2>/dev/null | awk '$2=="crypt"{print $1; exit}'
 }
 mapper_raw(){   # crypt mapper name -> canonical backing device
   local d; d=$(cryptsetup status "$1" 2>/dev/null | awk '$1=="device:"{print $2; exit}')
@@ -150,10 +151,29 @@ HOST=${HOST:-host}
 STAMP=$(date +%Y%m%d-%H%M%S)
 [ -n "$PREFIX" ] && note "target mounted at $PREFIX (live-USB mode)"
 
+# A btrfs root can be in several containers (btrfs device add). It mounts only
+# when all of them are open, so each belongs in the bundle and in the README.
+POOL_RAWS=" "; POOL_OPEN=""
+if [ "$FS_TYPE" = btrfs ]; then
+  while read -r dev; do
+    m=$(luks_ancestor "$dev")
+    [ -n "$m" ] && [ "$m" != "$ROOT_CRYPT" ] || continue
+    raw=$(mapper_raw "$m"); [ -n "$raw" ] || continue
+    POOL_RAWS+="$raw "
+    POOL_OPEN+=$'\n'"  cryptsetup open $raw $m      # the root filesystem is in this one as well"
+  done < <(btrfs filesystem show --raw "${PREFIX:-/}" 2>/dev/null | sed -n 's/^[[:space:]]*devid .* path //p')
+fi
+
 # ─── Which initramfs style — decides the repair commands in the README ───────
 INITRAMFS=unknown; UNLOCK_ARGS=""
 if [ -x "$PREFIX/usr/bin/dracut" ] || [ -x "$PREFIX/usr/sbin/dracut" ]; then
   INITRAMFS=dracut; UNLOCK_ARGS="rd.luks.uuid=$ROOT_LUKS_UUID rd.luks.name=$ROOT_LUKS_UUID=$ROOT_CRYPT"
+  # And whatever else this system opens at boot. All of it, because grubby
+  # --args takes every rd.luks.uuid= and rd.luks.name= off an entry before it
+  # adds the ones it is given: with the root's alone, the others are lost.
+  while read -r w; do
+    case "$w" in ''|*"$ROOT_LUKS_UUID"*) ;; *) UNLOCK_ARGS+=" $w" ;; esac
+  done < <(grep -oE 'rd\.luks\.(uuid|name)=[^[:space:]]+' "$PREFIX/etc/kernel/cmdline" 2>/dev/null | awk '!seen[$0]++')
 elif [ -f "$PREFIX/etc/mkinitcpio.conf" ]; then
   INITRAMFS=mkinitcpio
   if grep -Eq '^HOOKS=.*[( ]systemd[ )]' "$PREFIX/etc/mkinitcpio.conf"; then UNLOCK_ARGS="rd.luks.name=$ROOT_LUKS_UUID=$ROOT_CRYPT"
@@ -178,10 +198,10 @@ while read -r name fstype; do
   else label="inactive-$(basename "$raw")"; fi
   # Live-USB mode: the "machine" is whatever is plugged into the rescue
   # system — another computer's backup drive, a second test disk. Only the
-  # target's own volumes belong in its bundle: its root, and what its crypttab
-  # names (by UUID, or by a path that resolves to the device). Others are
+  # target's own volumes belong in its bundle: its root, all of it, and what its
+  # crypttab names (by UUID, or by a path that resolves to the device). Others are
   # named and skipped, never copied.
-  if [ -n "$PREFIX" ] && [ "$raw" != "$ROOT_RAW" ]; then
+  if [ -n "$PREFIX" ] && [ "$raw" != "$ROOT_RAW" ] && [[ "$POOL_RAWS" != *" $raw "* ]]; then
     if ! awk -v u="$uuid" -v d="$raw" 'BEGIN{IGNORECASE=1} $1 !~ /^#/ && NF>=2 { s=$2; sub(/^UUID=/,"",s); if (s==u || $2==d) f=1 } END{exit !f}' "$PREFIX/etc/crypttab" 2>/dev/null; then
       note "skipped $raw ($label): not this system's — the target's crypttab does not name it"
       continue
@@ -236,7 +256,8 @@ backup_header(){   # $1 = label, $2 = source (device or detached header file), $
     mv -f "$out" "$out.UNVERIFIED"; return 1
   fi
   if [ "$want" != "unknown" ] && [ "$got" != "$want" ]; then
-    err "$label: backup UUID $got does not match the device's $want"; return 1
+    err "$label: backup UUID $got does not match the device's $want — kept as $(basename "$out").UNVERIFIED"
+    mv -f "$out" "$out.UNVERIFIED"; return 1
   fi
   cryptsetup luksDump "$src" > "$DEST/luksDump-${label}.txt" 2>/dev/null && chmod 0600 "$DEST/luksDump-${label}.txt"
   ok "header of $label backed up and verified (UUID $got, $(grep -cE '^[[:space:]]+[0-9]+: luks' "$DEST/luksDump-${label}.txt" 2>/dev/null || echo '?') keyslots)"
@@ -261,6 +282,9 @@ if [ -f "$BOOT_COPY" ]; then
   BC_UUID=$(cryptsetup luksDump "$BOOT_COPY" 2>/dev/null | awk '/^UUID:/{print $2; exit}')
   if [ "$BC_UUID" != "$ROOT_LUKS_UUID" ]; then
     warn "/boot/luks-header-backup.img is for UUID ${BC_UUID:-?}, not this root ($ROOT_LUKS_UUID) — copied, left alone"
+  elif [ "$DRY" -eq 1 ]; then
+    # No fresh backup was made, so there is nothing to compare it with.
+    note "[dry-run] compare /boot/luks-header-backup.img with the current header$([ "$BOOT_REFRESH" -eq 0 ] || echo '; refresh it if it is out of date')"
   elif [ "$ROOT_HDR_OK" -eq 1 ] && cmp -s "$BOOT_COPY" "$DEST/luks-header-root.img"; then
     ok "/boot/luks-header-backup.img is identical to the current header"
   elif [ "$ROOT_HDR_OK" -eq 1 ]; then
@@ -432,7 +456,7 @@ Then the LUKS volumes are back where they were and open normally.
 --------------------------------------------------------------------------------
 SYSTEM WILL NOT BOOT — repair from any live USB for this machine
 --------------------------------------------------------------------------------
-  cryptsetup open $ROOT_RAW $ROOT_CRYPT
+  cryptsetup open $ROOT_RAW $ROOT_CRYPT$POOL_OPEN
   $MOUNT_HINT
   # mount /boot, EFI and/or firmware partitions under /mnt as etc_fstab lists them
   for i in dev dev/pts proc sys run; do mount --bind /\$i /mnt/\$i; done
@@ -446,6 +470,7 @@ SYSTEM WILL NOT BOOT — repair from any live USB for this machine
   $REBUILD
   #   regenerate the bootloader config: update-grub | grub2-mkconfig -o /boot/grub2/grub.cfg
   #   BLS systems:  grubby --update-kernel=ALL --args="$UNLOCK_ARGS"
+  #   (all of them in one --args: grubby drops any rd.luks argument left out)
   #   a UKI has the command line INSIDE the .efi: rebuild it (mkinitcpio -P /
   #   kernel-install add ...) and re-sign it if Secure Boot is on.
   # efibootmgr.txt has the firmware boot entries that existed; recreate a lost

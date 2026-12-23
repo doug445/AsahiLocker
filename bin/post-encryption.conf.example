@@ -9,6 +9,7 @@
 # volume. Set ENABLE_SNAPPER=0 to skip snapper entirely.
 ENABLE_SNAPPER=1
 SNAPPER_SUBVOLS=("/.snapshots" "/home/.snapshots")
+# Added to the configs snapper already lists; none of those is taken out.
 SNAPPER_CONFIGS="root home"
 
 # --- Boot guards -------------------------------------------------------------

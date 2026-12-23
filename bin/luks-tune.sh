@@ -206,7 +206,7 @@ box_height() {   # $1 = text, $2 = lines of chrome (title, buttons, padding)
 
 human_mem() {
     case "$1" in ''|*[!0-9]*) printf '%s' "${1:--}"; return;; esac   # pbkdf2 slots carry '-'
-    awk -v k="$1" 'BEGIN{ if (k>=1048576) printf "%.0f GiB", k/1048576; else printf "%.0f MiB", k/1024 }'
+    awk -v k="$1" 'BEGIN{ if (k>=1048576) printf "%.4g GiB", k/1048576; else printf "%.4g MiB", k/1024 }'
 }
 
 render_slots() {

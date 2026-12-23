@@ -174,6 +174,8 @@ def main(argv):
             path = argv[i + 1]; i += 2
         elif argv[i] == "--dry-run":
             dry = True; i += 1
+        elif argv[i].startswith("-"):                # never let a mistyped --dry-run through
+            sys.stderr.write("unknown option %s (accepted: --file PATH, --dry-run, --help)\n" % argv[i]); return 2
         else:
             args.append(argv[i]); i += 1
     if not args:
@@ -181,6 +183,8 @@ def main(argv):
     cmd = args[0]
     if cmd not in ("list", "stale", "remove", "prune-stale", "check"):
         sys.stderr.write("unknown command %s (try --help)\n" % cmd); return 2
+    if cmd != "remove" and len(args) > 1:
+        sys.stderr.write("%s takes no arguments (got: %s)\n" % (cmd, " ".join(args[1:]))); return 2
     if cmd == "remove":
         try:
             targets = ["Boot%04X" % int(a, 16) for a in args[1:]]

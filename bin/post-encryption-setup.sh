@@ -139,6 +139,22 @@ done
 # The command line wins over the config file.
 [ "$KEEP_SPLASH_OFF" -eq 1 ] && RESTORE_SPLASH=0
 
+# Name the configs in snapper's own list, and keep every name already there: a
+# config the operator made for another subvolume disappears from snapper, and
+# gets no more snapshots, the moment its name leaves this line.
+register_snapper_configs() {   # $1 = the sysconfig file, $2 = names to add
+    local file="$1" have="" cfg
+    [ ! -f "$file" ] || have=$("$SED" -n 's/^SNAPPER_CONFIGS="\{0,1\}\([^"]*\)"\{0,1\}[[:space:]]*$/\1/p' "$file" | /usr/bin/tail -n 1)
+    for cfg in $2; do
+        case " $have " in *" $cfg "*) ;; *) have="${have:+$have }$cfg" ;; esac
+    done
+    if [ -f "$file" ] && "$GREP" -q '^SNAPPER_CONFIGS=' "$file"; then
+        "$SED" -i "s/^SNAPPER_CONFIGS=.*/SNAPPER_CONFIGS=\"$have\"/" "$file"
+    else
+        echo "SNAPPER_CONFIGS=\"$have\"" >> "$file"
+    fi
+}
+
 # ============================================================================
 hdr "0. LUKS recovery bundle"
 # ============================================================================
@@ -188,12 +204,7 @@ else
         # for over an hour. A subvolume just created is empty anyway.
         "$RESTORECON" -F "$sv" 2>/dev/null || true
     done
-    if [ -f /etc/sysconfig/snapper ]; then
-        "$GREP" -q "SNAPPER_CONFIGS=\"$SNAPPER_CONFIGS\"" /etc/sysconfig/snapper \
-            || "$SED" -i "s/^SNAPPER_CONFIGS=.*/SNAPPER_CONFIGS=\"$SNAPPER_CONFIGS\"/" /etc/sysconfig/snapper
-    else
-        echo "SNAPPER_CONFIGS=\"$SNAPPER_CONFIGS\"" > /etc/sysconfig/snapper
-    fi
+    register_snapper_configs /etc/sysconfig/snapper "$SNAPPER_CONFIGS"
     "$SYSTEMCTL" restart snapperd 2>/dev/null || "$SYSTEMCTL" start snapperd 2>/dev/null || true
     /usr/bin/sleep 1
     missing=0
@@ -243,6 +254,13 @@ for u in "${BOOT_GUARD_UNITS[@]}"; do
         break
     fi
 done
+# Installed, but by another release: enabled is not the same as up to date.
+INSTALLED_GUARD=/usr/local/sbin/restore-esp-grub-stub.sh
+if [ -f "$INSTALLED_GUARD" ] && [ -f "$SELFDIR/../boot-guards/bin/restore-esp-grub-stub.sh" ] \
+   && ! /usr/bin/cmp -s "$INSTALLED_GUARD" "$SELFDIR/../boot-guards/bin/restore-esp-grub-stub.sh"; then
+    warn "the ESP stub guard installed here is another release's. To bring it up to date:"
+    echo "         sudo $("$READLINK" -f "$SELFDIR/../boot-guards/install.sh")"
+fi
 
 # ============================================================================
 hdr "3. Extra units from config"
@@ -428,6 +446,18 @@ if [ "$ROOT_MAPPER" != "$ROOT_SRC" ] \
 else
     err "root ($ROOT_SRC) is not on an active LUKS mapper — is this box actually encrypted?"; FAILS=$((FAILS+1))
 fi
+# findmnt names one device; a btrfs can be on several (btrfs device add), and
+# files of the root filesystem are on each of them.
+while read -r root_part; do
+    if [ -z "$root_part" ] || [ "$root_part" = "$ROOT_SRC" ]; then continue; fi
+    part_types=$(/usr/bin/lsblk -s -n -o TYPE "$root_part" 2>/dev/null || true)
+    if "$GREP" -qx crypt <<< "$part_types"; then
+        ok "the root filesystem is also on $root_part: encrypted"
+    else
+        err "the root filesystem is also on $root_part, which is NOT encrypted (docs/FAQ.md, 'My root is on two partitions')"
+        FAILS=$((FAILS+1))
+    fi
+done < <("$BTRFS" filesystem show --raw / 2>/dev/null | "$SED" -n 's/^[[:space:]]*devid .* path //p')
 
 echo "  --- initramfs carries the crypt module? ---"
 KVER=$(/usr/bin/uname -r)
