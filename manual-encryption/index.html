@@ -20,7 +20,7 @@
 <meta property="og:image:width" content="1280">
 <meta property="og:image:height" content="720">
 <meta property="article:published_time" content="2026-11-29">
-<meta property="article:modified_time" content="2026-12-03">
+<meta property="article:modified_time" content="2026-12-23">
 <meta name="twitter:card" content="summary_large_image">
 <script type="application/ld+json">
 {
@@ -32,7 +32,7 @@
       "headline": "Encrypting Fedora Asahi Remix by hand",
       "description": "Every command to encrypt an installed Fedora Asahi Remix root with LUKS2 and argon2id by hand, one per line, then AsahiLocker's boot guards. Run end to end on the official Fedora Asahi Remix 45 image.",
       "datePublished": "2026-11-29",
-      "dateModified": "2026-12-03",
+      "dateModified": "2026-12-23",
       "image": "https://doug445.github.io/AsahiLocker/asahilocker-logo.jpg",
       "inLanguage": "en",
       "author": {
@@ -95,12 +95,12 @@
 <header class="hero doc">
   <div class="wrap">
     <p class="crumbs"><a href="../">Encrypt Asahi Linux with LUKS2, in place</a> › Encrypt Asahi Linux by hand: LUKS2 in place, one command per line</p>
-    <p class="eyebrow">Recovery · chroot · initramfs</p>
+    <p class="eyebrow">By hand · cryptsetup · dracut</p>
     <h1>Encrypting Fedora Asahi Remix by hand</h1>
     <p class="lede">Every command to encrypt an installed Fedora Asahi Remix root with LUKS2 and argon2id by hand, one per line, then AsahiLocker's boot guards. Run end to end on the official Fedora Asahi Remix 45 image.</p>
     <p class="meta">Part of the <a href="../">AsahiLocker guide</a>. This page is
       <a href="https://github.com/doug445/AsahiLocker/blob/main/docs/RECOVERY.md"><code>docs/RECOVERY.md</code></a> from the repository,
-      last changed 2026-12-03.</p>
+      last changed 2026-12-23.</p>
   </div>
 </header>
 
@@ -119,7 +119,8 @@ then AsahiLocker's boot guards on top. This is what <code>luks-deploy.sh</code> 
 <p><strong>Encrypt</strong> (as root, on the live USB):</p>
 <div class="codeblock"><pre><code>ROOT=/dev/nvme0n1p6 BOOT=/dev/nvme0n1p5 EFI=/dev/nvme0n1p4    <span class="pl-c"><span class="pl-c">#</span> your btrfs root, ext4 /boot, vfat EFI</span>
 btrfs check --readonly <span class="pl-smi">$ROOT</span>                                  <span class="pl-c"><span class="pl-c">#</span> stop here if it finds errors</span>
-mount <span class="pl-smi">$ROOT</span> /mnt <span class="pl-k">&amp;&amp;</span> btrfs filesystem resize -32M /mnt <span class="pl-k">&amp;&amp;</span> umount /mnt   <span class="pl-c"><span class="pl-c">#</span> room for the LUKS2 header</span>
+btrfs filesystem show <span class="pl-smi">$ROOT</span>                                   <span class="pl-c"><span class="pl-c">#</span> must be ONE partition, "devid 1" (see below)</span>
+mount <span class="pl-smi">$ROOT</span> /mnt <span class="pl-k">&amp;&amp;</span> btrfs filesystem resize -32M /mnt <span class="pl-k">&amp;&amp;</span> umount /mnt <span class="pl-k">&amp;&amp;</span>
 cryptsetup reencrypt --encrypt --type luks2 --cipher aes-xts-plain64 --key-size 512 --hash sha512 \
   --pbkdf argon2id --pbkdf-memory 4194304 --pbkdf-force-iterations 10 --sector-size 4096 --reduce-device-size 32M <span class="pl-smi">$ROOT</span>
 cryptsetup open <span class="pl-smi">$ROOT</span> fedora_crypt                            <span class="pl-c"><span class="pl-c">#</span> the passphrase you just set</span>
@@ -127,19 +128,31 @@ LUKS=<span class="pl-s"><span class="pl-pds">$(</span>blkid -s UUID -o value <sp
 mount -o subvol=root /dev/mapper/fedora_crypt /mnt <span class="pl-k">&amp;&amp;</span> btrfs filesystem resize max /mnt
 mount -o subvol=home /dev/mapper/fedora_crypt /mnt/home <span class="pl-k">&amp;&amp;</span> mount <span class="pl-smi">$BOOT</span> /mnt/boot <span class="pl-k">&amp;&amp;</span> mount <span class="pl-smi">$EFI</span> /mnt/boot/efi
 <span class="pl-k">for</span> <span class="pl-smi">d</span> <span class="pl-k">in</span> dev dev/pts proc sys run<span class="pl-k">;</span> <span class="pl-k">do</span> mount --bind /<span class="pl-smi">$d</span> /mnt/<span class="pl-smi">$d</span><span class="pl-k">;</span> <span class="pl-k">done</span>   <span class="pl-c"><span class="pl-c">#</span> not --rbind: it won't unmount</span></code></pre></div>
+<p>Making the filesystem 32 MiB smaller (for the LUKS2 header) and encrypting it are
+one command on purpose: encrypt one that was not made smaller, and its end is cut
+off and it does not mount again. If it stops with <code>No space left on device</code>,
+nothing has been encrypted: <code>umount /mnt</code>,
+<a href="../recovery/#encryption-never-started--undo-the-btrfs-shrink">make room</a>, and type
+it again.</p>
+<p>If <code>show</code> lists two partitions, stop: <a href="../faq/#my-root-is-on-two-partitions">FAQ: My root is on two
+partitions</a>. If it is one, but not as
+<code>devid 1</code>, put its number in front of both sizes, as in <code>resize 3:-32M</code> and
+<code>resize 3:max</code>: without one, <code>btrfs</code> resizes device 1.</p>
 <p><strong>Configure the encrypted system to boot:</strong></p>
 <div class="codeblock"><pre><code><span class="pl-c1">echo</span> <span class="pl-s"><span class="pl-pds">"</span>fedora_crypt UUID=<span class="pl-smi">$LUKS</span> none luks,discard<span class="pl-pds">"</span></span> <span class="pl-k">&gt;&gt;</span> /mnt/etc/crypttab
 sed -i <span class="pl-s"><span class="pl-pds">"</span>s|UUID=<span class="pl-smi">$BTRFS</span>|/dev/mapper/fedora_crypt|<span class="pl-pds">"</span></span> /mnt/etc/fstab
 sed -i <span class="pl-s"><span class="pl-pds">"</span>1s|<span class="pl-cce">\$</span>| rd.luks.uuid=<span class="pl-smi">$LUKS</span> rd.luks.name=<span class="pl-smi">$LUKS</span>=fedora_crypt|<span class="pl-pds">"</span></span> /mnt/etc/kernel/cmdline
 sed -i <span class="pl-s"><span class="pl-pds">"</span>s|^GRUB_CMDLINE_LINUX_DEFAULT=<span class="pl-cce">\"</span>|&amp;rd.luks.uuid=<span class="pl-smi">$LUKS</span> rd.luks.name=<span class="pl-smi">$LUKS</span>=fedora_crypt |<span class="pl-pds">"</span></span> /mnt/etc/default/grub
-chroot /mnt grubby --update-kernel=ALL --args=<span class="pl-s"><span class="pl-pds">"</span>rd.luks.uuid=<span class="pl-smi">$LUKS</span> rd.luks.name=<span class="pl-smi">$LUKS</span>=fedora_crypt<span class="pl-pds">"</span></span>
+chroot /mnt grubby --update-kernel=ALL --args=<span class="pl-s"><span class="pl-pds">"</span>rd.luks.uuid=<span class="pl-smi">$LUKS</span> rd.luks.name=<span class="pl-smi">$LUKS</span>=fedora_crypt<span class="pl-pds">"</span></span>   <span class="pl-c"><span class="pl-c">#</span> (1)</span>
 <span class="pl-c1">echo</span> <span class="pl-s"><span class="pl-pds">'</span>add_dracutmodules+=" crypt dm "<span class="pl-pds">'</span></span> <span class="pl-k">&gt;</span> /mnt/etc/dracut.conf.d/99-luks.conf
 <span class="pl-c1">echo</span> <span class="pl-s"><span class="pl-pds">'</span>add_drivers+=" dwc3-apple reset-apple-cio thunderbolt_apple sn201202x "<span class="pl-pds">'</span></span> <span class="pl-k">&gt;&gt;</span> /mnt/etc/dracut.conf.d/99-luks.conf   <span class="pl-c"><span class="pl-c">#</span> USB-C keyboard at the prompt</span>
 chroot /mnt dracut --regenerate-all --force                   <span class="pl-c"><span class="pl-c">#</span> every initramfs, now able to unlock</span>
-chroot /mnt grub2-mkconfig -o /boot/grub2/grub.cfg            <span class="pl-c"><span class="pl-c">#</span> /boot/grub2, NEVER /boot/efi/...</span>
+chroot /mnt grub2-mkconfig --no-grubenv-update -o /boot/grub2/grub.cfg   <span class="pl-c"><span class="pl-c">#</span> /boot/grub2, NEVER /boot/efi/...</span>
 touch /mnt/.autorelabel                                       <span class="pl-c"><span class="pl-c">#</span> SELinux relabels at first boot</span>
 cryptsetup luksHeaderBackup <span class="pl-smi">$ROOT</span> --header-backup-file /root/luks-header.img   <span class="pl-c"><span class="pl-c">#</span> copy it off the Mac</span>
 umount -R /mnt <span class="pl-k">&amp;&amp;</span> cryptsetup close fedora_crypt <span class="pl-k">&amp;&amp;</span> reboot</code></pre></div>
+<p>(1) If the install opens another LUKS volume at boot, put that one's two
+arguments in here too: <code>grubby</code> removes every <code>rd.luks</code> argument left out.</p>
 <p><strong>Add the boot guards</strong> (on the encrypted system, after the first boot):</p>
 <div class="codeblock"><pre><code>git clone https://github.com/doug445/AsahiLocker.git
 sudo ./AsahiLocker/boot-guards/install.sh                     <span class="pl-c"><span class="pl-c">#</span> stub guard + stale EFI entry cleaner</span>
@@ -175,7 +188,7 @@ own. <code>luks-deploy.sh</code> does all of this, in one command: <a href="http
       <a href="https://github.com/doug445/AsahiLocker/releases">Releases</a> ·
       <a href="https://github.com/doug445/AsahiLocker/issues">Issues</a></p>
     <p>Unofficial. Not affiliated with or endorsed by Asahi Linux, the Fedora Project or Apple.</p>
-    <p>Copyright © 2026 William MacKinnon. Code under the MIT licence. Page last updated 2026-12-03.</p>
+    <p>Copyright © 2026 William MacKinnon. Code under the MIT licence. Page last updated 2026-12-23.</p>
   </div>
 </footer>
 

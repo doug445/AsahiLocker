@@ -20,7 +20,7 @@
 <meta property="og:image:width" content="1280">
 <meta property="og:image:height" content="720">
 <meta property="article:published_time" content="2026-10-24">
-<meta property="article:modified_time" content="2026-11-27">
+<meta property="article:modified_time" content="2026-12-23">
 <meta name="twitter:card" content="summary_large_image">
 <script type="application/ld+json">
 {
@@ -32,7 +32,7 @@
       "headline": "Build and boot a Fedora Asahi Remix live USB on an Apple Silicon Mac",
       "description": "How to build a Fedora Asahi Remix live USB with asahi-fedora-usb and boot it on an Apple Silicon Mac (M1, M2, M3): the m1n1 requirement for M3, and what to do when U-Boot cannot see the stick.",
       "datePublished": "2026-10-24",
-      "dateModified": "2026-11-27",
+      "dateModified": "2026-12-23",
       "image": "https://doug445.github.io/AsahiLocker/asahilocker-logo.jpg",
       "inLanguage": "en",
       "author": {
@@ -100,7 +100,7 @@
     <p class="lede">How to build a Fedora Asahi Remix live USB with asahi-fedora-usb and boot it on an Apple Silicon Mac (M1, M2, M3): the m1n1 requirement for M3, and what to do when U-Boot cannot see the stick.</p>
     <p class="meta">Part of the <a href="../">AsahiLocker guide</a>. This page is
       <a href="https://github.com/doug445/AsahiLocker/blob/main/docs/LIVE-USB.md"><code>docs/LIVE-USB.md</code></a> from the repository,
-      last changed 2026-11-27.</p>
+      last changed 2026-12-23.</p>
   </div>
 </header>
 
@@ -327,9 +327,11 @@ unnoticed prompt can silently skip files during a recursive copy.</p>
 <p>Three methods, easiest first.</p>
 <h3 id="method-a--add-it-to-the-internal-grub-menu-easiest">Method A — add it to the internal GRUB menu (easiest)</h3>
 <p>With the USB plugged in, run this <strong>on the installed system</strong>:</p>
-<div class="codeblock"><pre><code>sudo grub2-mkconfig -o /boot/grub2/grub.cfg</code></pre></div>
+<div class="codeblock"><pre><code>sudo grub2-mkconfig --no-grubenv-update -o /boot/grub2/grub.cfg</code></pre></div>
 <p><code>os-prober</code> picks up the USB and adds an entry (e.g. <code>/dev/sda3</code>) to your normal
-GRUB menu. Reboot, pick it, done.</p>
+GRUB menu. Reboot, pick it, done. (<code>--no-grubenv-update</code> leaves the kernel
+arguments in your boot entries alone; without it Fedora rewrites them from
+<code>/etc/default/grub</code>, and one you added with <code>grubby</code> is gone.)</p>
 <blockquote>
 <p><strong>If no USB entry appears</strong>, os-prober is probably disabled — recent Fedora
 defaults to <code>GRUB_DISABLE_OS_PROBER=true</code>. Set it to <code>false</code> in
@@ -452,7 +454,7 @@ internal disk without rebuilding.</p>
       <a href="https://github.com/doug445/AsahiLocker/releases">Releases</a> ·
       <a href="https://github.com/doug445/AsahiLocker/issues">Issues</a></p>
     <p>Unofficial. Not affiliated with or endorsed by Asahi Linux, the Fedora Project or Apple.</p>
-    <p>Copyright © 2026 William MacKinnon. Code under the MIT licence. Page last updated 2026-11-27.</p>
+    <p>Copyright © 2026 William MacKinnon. Code under the MIT licence. Page last updated 2026-12-23.</p>
   </div>
 </footer>
 

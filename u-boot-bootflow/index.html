@@ -20,7 +20,7 @@
 <meta property="og:image:width" content="1280">
 <meta property="og:image:height" content="720">
 <meta property="article:published_time" content="2026-10-24">
-<meta property="article:modified_time" content="2026-11-27">
+<meta property="article:modified_time" content="2026-12-23">
 <meta name="twitter:card" content="summary_large_image">
 <script type="application/ld+json">
 {
@@ -32,7 +32,7 @@
       "headline": "U-Boot bootflow: booting a USB stick or a specific kernel on Apple Silicon",
       "description": "Booting a USB stick or a chosen kernel on an Apple Silicon Mac from the U-Boot prompt: bootflow scan, picking an entry, persisting the boot order, and why efibootmgr misleads you on Asahi.",
       "datePublished": "2026-10-24",
-      "dateModified": "2026-11-27",
+      "dateModified": "2026-12-23",
       "image": "https://doug445.github.io/AsahiLocker/asahilocker-logo.jpg",
       "inLanguage": "en",
       "author": {
@@ -100,7 +100,7 @@
     <p class="lede">Booting a USB stick or a chosen kernel on an Apple Silicon Mac from the U-Boot prompt: bootflow scan, picking an entry, persisting the boot order, and why efibootmgr misleads you on Asahi.</p>
     <p class="meta">Part of the <a href="../">AsahiLocker guide</a>. This page is
       <a href="https://github.com/doug445/AsahiLocker/blob/main/docs/UBOOT-BOOTFLOW.md"><code>docs/UBOOT-BOOTFLOW.md</code></a> from the repository,
-      last changed 2026-11-27.</p>
+      last changed 2026-12-23.</p>
   </div>
 </header>
 
@@ -208,8 +208,7 @@ numeric index can shift if a device appears/disappears.</li>
 <li>This is separate from GRUB. U-Boot is the UEFI firmware layer; once bootflow
 hands off to shim/GRUB, use GRUB's own menu and editor. Fedora Asahi normally
 drives GRUB from BLS entries in <code>/boot/loader/entries/</code> — which is why
-<code>luks-deploy.sh</code> updates those with <code>grubby</code> rather than relying on
-<code>grub2-mkconfig</code> alone.</li>
+<code>luks-deploy.sh</code> edits those, rather than relying on <code>grub2-mkconfig</code> alone.</li>
 <li>
 <code>bootflow boot</code> on a failed/partial entry returns to the <code>=&gt;</code> prompt with an
 error rather than hanging — re-scan with <code>-ale</code> to see the reason.</li>
@@ -242,7 +241,7 @@ with your install.</li>
       <a href="https://github.com/doug445/AsahiLocker/releases">Releases</a> ·
       <a href="https://github.com/doug445/AsahiLocker/issues">Issues</a></p>
     <p>Unofficial. Not affiliated with or endorsed by Asahi Linux, the Fedora Project or Apple.</p>
-    <p>Copyright © 2026 William MacKinnon. Code under the MIT licence. Page last updated 2026-11-27.</p>
+    <p>Copyright © 2026 William MacKinnon. Code under the MIT licence. Page last updated 2026-12-23.</p>
   </div>
 </footer>
 

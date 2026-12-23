@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Asahi Linux disk encryption FAQ — AsahiLocker</title>
-<meta name="description" content="Answers on encrypting Asahi Linux after install: is macOS safe, why a passphrase at every boot, the Secure Enclave, why /boot stays clear, interruptions, 8 GB M1 Macs, and checking what you ended up with.">
+<meta name="description" content="Answers on encrypting Asahi Linux after install: is macOS safe, why a passphrase at every boot, the Secure Enclave, why /boot stays clear, interruptions, 8 GB Macs, a root on two partitions, and checking what you ended up with.">
 <link rel="canonical" href="https://doug445.github.io/AsahiLocker/faq/">
 <meta name="author" content="William MacKinnon">
 <meta name="robots" content="index, follow, max-image-preview:large">
@@ -14,13 +14,13 @@
 <meta property="og:type" content="article">
 <meta property="og:site_name" content="AsahiLocker">
 <meta property="og:title" content="Asahi Linux disk encryption FAQ — AsahiLocker">
-<meta property="og:description" content="Answers on encrypting Asahi Linux after install: is macOS safe, why a passphrase at every boot, the Secure Enclave, why /boot stays clear, interruptions, 8 GB M1 Macs, and checking what you ended up with.">
+<meta property="og:description" content="Answers on encrypting Asahi Linux after install: is macOS safe, why a passphrase at every boot, the Secure Enclave, why /boot stays clear, interruptions, 8 GB Macs, a root on two partitions, and checking what you ended up with.">
 <meta property="og:url" content="https://doug445.github.io/AsahiLocker/faq/">
 <meta property="og:image" content="https://doug445.github.io/AsahiLocker/asahilocker-logo.jpg">
 <meta property="og:image:width" content="1280">
 <meta property="og:image:height" content="720">
 <meta property="article:published_time" content="2026-10-24">
-<meta property="article:modified_time" content="2026-12-03">
+<meta property="article:modified_time" content="2026-12-23">
 <meta name="twitter:card" content="summary_large_image">
 <script type="application/ld+json">
 {
@@ -30,9 +30,9 @@
       "@type": "TechArticle",
       "@id": "https://doug445.github.io/AsahiLocker/faq/#article",
       "headline": "Asahi Linux disk encryption: frequently asked questions",
-      "description": "Answers on encrypting Asahi Linux after install: is macOS safe, why a passphrase at every boot, the Secure Enclave, why /boot stays clear, interruptions, 8 GB M1 Macs, and checking what you ended up with.",
+      "description": "Answers on encrypting Asahi Linux after install: is macOS safe, why a passphrase at every boot, the Secure Enclave, why /boot stays clear, interruptions, 8 GB Macs, a root on two partitions, and checking what you ended up with.",
       "datePublished": "2026-10-24",
-      "dateModified": "2026-12-03",
+      "dateModified": "2026-12-23",
       "image": "https://doug445.github.io/AsahiLocker/asahilocker-logo.jpg",
       "inLanguage": "en",
       "author": {
@@ -97,10 +97,10 @@
     <p class="crumbs"><a href="../">Encrypt Asahi Linux with LUKS2, in place</a> › Asahi Linux disk encryption FAQ</p>
     <p class="eyebrow">FAQ · Fedora Asahi Remix · LUKS2</p>
     <h1>Asahi Linux disk encryption: frequently asked questions</h1>
-    <p class="lede">Answers on encrypting Asahi Linux after install: is macOS safe, why a passphrase at every boot, the Secure Enclave, why /boot stays clear, interruptions, 8 GB M1 Macs, and checking what you ended up with.</p>
+    <p class="lede">Answers on encrypting Asahi Linux after install: is macOS safe, why a passphrase at every boot, the Secure Enclave, why /boot stays clear, interruptions, 8 GB Macs, a root on two partitions, and checking what you ended up with.</p>
     <p class="meta">Part of the <a href="../">AsahiLocker guide</a>. This page is
       <a href="https://github.com/doug445/AsahiLocker/blob/main/docs/FAQ.md"><code>docs/FAQ.md</code></a> from the repository,
-      last changed 2026-12-03.</p>
+      last changed 2026-12-23.</p>
   </div>
 </header>
 
@@ -251,6 +251,70 @@ discards them; then reuse or delete the partition.</p>
 <code>LABEL=</code>: the random key rewrites the swap signature at every boot, and the
 filesystem UUID with it. Nothing survives a reboot, so there is no hibernation,
 which Asahi does not offer anyway.</p>
+<h2 id="my-root-is-on-two-partitions">My root is on two partitions</h2>
+<p>A btrfs filesystem can span several partitions: <code>btrfs device add</code> is how an
+install grows into space that was freed elsewhere on the disk. Yours does if
+this prints more than one <code>devid</code> line:</p>
+<div class="codeblock"><pre><code>sudo btrfs filesystem show /</code></pre></div>
+<p>AsahiLocker encrypts one partition. Part of your files would stay readable on
+the other, so <code>luks-deploy.sh</code> and <code>ram-rescue.sh</code> stop there and name both.
+(Up to 4.2.2 the deploy did not look, and could leave such a filesystem
+unmountable.) The way is to take the other partition out, encrypt the root, and
+put the partition back, encrypted. Below, the other one is <code>/dev/nvme0n1p8</code>.
+Have a backup you have restored from.</p>
+<p><strong>1. Take it out</strong>, on the running system. Its data moves to the root's own
+partition, which needs the room for it (<code>sudo btrfs filesystem usage /</code>):</p>
+<div class="codeblock"><pre><code>sudo btrfs device remove /dev/nvme0n1p8 /</code></pre></div>
+<ul>
+<li>
+<code>Text file busy</code>: a swap file is on it. <code>swapon --show</code> names the file; turn
+it off with <code>sudo swapoff &lt;that file&gt;</code>, and try again.</li>
+<li>
+<code>unable to go below two devices on raid1</code>: go back to one copy of your data
+first, with <code>sudo btrfs balance start -dconvert=single -mconvert=dup /</code>.</li>
+</ul>
+<p><strong>2. Encrypt the root</strong> as usual (<a href="https://github.com/doug445/AsahiLocker/blob/main/docs/INSTALL.md">INSTALL.md</a>), up to and including
+<code>post-encryption-setup.sh</code>.</p>
+<p><strong>3. Encrypt the other partition</strong>, on the encrypted system, in a root shell
+(<code>sudo -i</code>). Give it the passphrase of the root: then you type it once at boot,
+and it opens both, one after the other.</p>
+<div class="codeblock"><pre><code>P=/dev/nvme0n1p8                    <span class="pl-c"><span class="pl-c">#</span> will be ERASED: check it with lsblk -f</span>
+cryptsetup luksFormat --type luks2 --cipher aes-xts-plain64 --key-size 512 --hash sha512 --sector-size 4096 \
+  --pbkdf argon2id --pbkdf-memory 4194304 --pbkdf-force-iterations 10 --pbkdf-parallel 4 <span class="pl-smi">$P</span>
+cryptsetup open --test-passphrase <span class="pl-smi">$P</span> <span class="pl-k">&amp;&amp;</span> <span class="pl-c1">echo</span> <span class="pl-s"><span class="pl-pds">"</span>passphrase OK<span class="pl-pds">"</span></span></code></pre></div>
+<p><code>4194304</code> and <code>10</code> are the figures of the <code>aggressive</code> profile. If the root has
+others (<code>Memory</code> and <code>Time cost</code> in <code>cryptsetup luksDump /dev/nvme0n1p6</code>), use
+those: it is the same passphrase, and the cheaper of the two is the one to attack.</p>
+<p>If the root has a recovery key, give this partition the same one. Without it that
+key is no way back, because the root will need both:</p>
+<div class="codeblock"><pre><code>cryptsetup luksAddKey --hash sha512 <span class="pl-smi">$P</span> /path/to/recovery-key.txt</code></pre></div>
+<p>When it says <code>passphrase OK</code>, have the partition opened at boot:</p>
+<div class="codeblock"><pre><code>U=<span class="pl-s"><span class="pl-pds">$(</span>cryptsetup luksUUID <span class="pl-smi">$P</span><span class="pl-pds">)</span></span><span class="pl-k">;</span> A=<span class="pl-s"><span class="pl-pds">"</span>rd.luks.uuid=<span class="pl-smi">$U</span> rd.luks.name=<span class="pl-smi">$U</span>=data_crypt<span class="pl-pds">"</span></span><span class="pl-k">;</span> <span class="pl-c1">echo</span> <span class="pl-s"><span class="pl-pds">"</span><span class="pl-smi">$A</span><span class="pl-pds">"</span></span>
+<span class="pl-c1">echo</span> <span class="pl-s"><span class="pl-pds">"</span>data_crypt UUID=<span class="pl-smi">$U</span> none luks,discard<span class="pl-pds">"</span></span> <span class="pl-k">&gt;&gt;</span> /etc/crypttab
+sed -i <span class="pl-s"><span class="pl-pds">"</span>1s|<span class="pl-cce">\$</span>| <span class="pl-smi">$A</span>|<span class="pl-pds">"</span></span> /etc/kernel/cmdline
+sed -i <span class="pl-s"><span class="pl-pds">"</span>s|^GRUB_CMDLINE_LINUX_DEFAULT=<span class="pl-cce">\"</span>|&amp;<span class="pl-smi">$A</span> |<span class="pl-pds">"</span></span> /etc/default/grub
+sed -i <span class="pl-s"><span class="pl-pds">"</span>/^options /s|<span class="pl-cce">\$</span>| <span class="pl-smi">$A</span>|<span class="pl-pds">"</span></span> /boot/loader/entries/<span class="pl-k">*</span>.conf
+dracut --regenerate-all --force
+grub2-mkconfig --no-grubenv-update -o /boot/grub2/grub.cfg        <span class="pl-c"><span class="pl-c">#</span> /boot/grub2, NEVER /boot/efi/...</span></code></pre></div>
+<p><strong>4. Reboot, and see that it was opened at boot.</strong> <code>data_crypt</code> has to be in both
+lists:</p>
+<div class="codeblock"><pre><code>grep -o <span class="pl-s"><span class="pl-pds">'</span>rd.luks.name=[^ ]*<span class="pl-pds">'</span></span> /proc/cmdline
+ls /dev/mapper</code></pre></div>
+<p>If that boot does not come up: the root does not need the partition yet. Press
+<code>e</code> on the entry in GRUB's menu, delete <code>rd.luks.name=…=data_crypt</code> and the
+<code>rd.luks.uuid=…</code> in front of it from the <code>linux</code> line, start with <code>Ctrl</code>-<code>x</code>, and
+look step 3 over.</p>
+<p><strong>5. Put it back.</strong> From here on the root does not mount without it.</p>
+<div class="codeblock"><pre><code>sudo btrfs device add /dev/mapper/data_crypt /
+sudo sed -i <span class="pl-s"><span class="pl-pds">'</span>s/x-systemd\.growfs,//<span class="pl-pds">'</span></span> /etc/fstab</code></pre></div>
+<p>The second line is for the fstab of Fedora's image. It has systemd grow the root
+at every boot, which systemd cannot do for a btrfs on two partitions; it does no
+harm, but leaves two failed units each time.</p>
+<p>The other scripts know such a root: <code>post-encryption-setup.sh</code> checks that every
+partition of it is encrypted, the recovery bundle has the header of each, and a
+later configuration-only run of <code>luks-deploy.sh</code> keeps both opening at boot. If
+you edit the boot entries with <code>grubby</code> yourself, put the <code>rd.luks</code> arguments of
+both volumes into one <code>--args</code>: it removes every other one.</p>
 <h2 id="does-it-work-on-anything-other-than-asahi">Does it work on anything other than Asahi?</h2>
 <p>No. AsahiLocker is for Fedora Asahi Remix on Apple Silicon (aarch64) only. The
 boot guards, the ESP stub handling and the U-Boot documentation are
@@ -327,7 +391,7 @@ the <a href="https://github.com/doug445/AsahiLocker/blob/main/README.md">README<
       <a href="https://github.com/doug445/AsahiLocker/releases">Releases</a> ·
       <a href="https://github.com/doug445/AsahiLocker/issues">Issues</a></p>
     <p>Unofficial. Not affiliated with or endorsed by Asahi Linux, the Fedora Project or Apple.</p>
-    <p>Copyright © 2026 William MacKinnon. Code under the MIT licence. Page last updated 2026-12-03.</p>
+    <p>Copyright © 2026 William MacKinnon. Code under the MIT licence. Page last updated 2026-12-23.</p>
   </div>
 </footer>
 

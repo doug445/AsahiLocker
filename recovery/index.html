@@ -20,7 +20,7 @@
 <meta property="og:image:width" content="1280">
 <meta property="og:image:height" content="720">
 <meta property="article:published_time" content="2026-10-24">
-<meta property="article:modified_time" content="2026-12-03">
+<meta property="article:modified_time" content="2026-12-23">
 <meta name="twitter:card" content="summary_large_image">
 <script type="application/ld+json">
 {
@@ -32,7 +32,7 @@
       "headline": "Recovery: every failure mode of in-place LUKS2 encryption on Asahi, and the way out",
       "description": "Every failure mode of in-place LUKS2 encryption on Fedora Asahi Remix and how to get out: undoing the btrfs shrink, resuming an interrupted re-encryption, repairing an encrypted root that will not boot.",
       "datePublished": "2026-10-24",
-      "dateModified": "2026-12-03",
+      "dateModified": "2026-12-23",
       "image": "https://doug445.github.io/AsahiLocker/asahilocker-logo.jpg",
       "inLanguage": "en",
       "author": {
@@ -100,7 +100,7 @@
     <p class="lede">Every failure mode of in-place LUKS2 encryption on Fedora Asahi Remix and how to get out: undoing the btrfs shrink, resuming an interrupted re-encryption, repairing an encrypted root that will not boot.</p>
     <p class="meta">Part of the <a href="../">AsahiLocker guide</a>. This page is
       <a href="https://github.com/doug445/AsahiLocker/blob/main/docs/RECOVERY.md"><code>docs/RECOVERY.md</code></a> from the repository,
-      last changed 2026-12-03.</p>
+      last changed 2026-12-23.</p>
   </div>
 </header>
 
@@ -173,6 +173,10 @@ short. Give it back:</p>
 sudo btrfs filesystem resize max /mnt
 sudo umount /mnt</code></pre></div>
 <p>The system boots normally again. Nothing was lost.</p>
+<p><strong>It stopped at the shrink itself</strong> (<code>unable to resize … No space left on device</code>)? Then there is nothing to undo. btrfs has handed out the whole
+partition and has no room to move its last chunk, up to 1 GiB, out of the way.
+Boot the install, delete what you can spare (what an old snapshot still holds is
+not free yet), run <code>sudo btrfs balance start -dusage=50 /</code>, and start again.</p>
 <hr>
 <h2 id="encryption-was-interrupted">Encryption was interrupted</h2>
 <p>Power loss, a closed lid, a killed terminal. LUKS2 re-encryption is journaled
@@ -194,6 +198,9 @@ header on the selected root, it offers a <strong>configuration-only mode</strong
 the container, redoes every config step (crypttab, fstab, kernel cmdline, GRUB
 defaults, BLS entries, dracut config, all initramfs images — all idempotent) and
 re-runs the full verification gate. No data is touched.</p>
+<p>Does the log of the first run say <code>No space left on device</code>? Up to 4.2.2 the
+script did not check whether <code>/boot</code> had room. Make some before you run it again:
+<code>luks-mount.sh chroot</code>, as below, then <code>dnf remove --oldinstallonly</code> and <code>exit</code>.</p>
 <p>To do the same by hand instead: open, mount, chroot, and repair.</p>
 <p><code>luks-mount.sh</code> does steps 1 to 5 below in one command. It unlocks the
 container, mounts root and <code>/home</code>, takes <code>/boot</code> and EFI from the install's
@@ -204,6 +211,8 @@ again:</p>
 <p>Or step by step:</p>
 <div class="codeblock"><pre><code><span class="pl-c"><span class="pl-c">#</span> 1. Open the container</span>
 sudo cryptsetup open /dev/nvme0n1p6 fedora_crypt
+<span class="pl-c"><span class="pl-c">#</span>    (a root on two partitions: open the other one as well, under the name the</span>
+<span class="pl-c"><span class="pl-c">#</span>    install's crypttab gives it; luks-mount.sh says which are still locked)</span>
 
 <span class="pl-c"><span class="pl-c">#</span> 2. Confirm the filesystem inside is intact</span>
 sudo blkid /dev/mapper/fedora_crypt        <span class="pl-c"><span class="pl-c">#</span> → TYPE="btrfs"</span>
@@ -218,13 +227,14 @@ sudo mount /dev/nvme0n1p4 /mnt/boot/efi
 
 <span class="pl-c"><span class="pl-c">#</span> 5. Chroot</span>
 sudo chroot /mnt /bin/bash</code></pre></div>
-<p>Inside the chroot, check each of the five things that must be right:</p>
+<p>Inside the chroot, check each of the six things that must be right:</p>
 <div class="codeblock"><pre><code>LUKS_UUID=<span class="pl-s"><span class="pl-pds">$(</span>cryptsetup luksUUID /dev/nvme0n1p6<span class="pl-pds">)</span></span>
 <span class="pl-c1">echo</span> <span class="pl-s"><span class="pl-pds">"</span>LUKS UUID: <span class="pl-smi">$LUKS_UUID</span><span class="pl-pds">"</span></span>
 
 cat /etc/crypttab              <span class="pl-c"><span class="pl-c">#</span> → fedora_crypt UUID=&lt;LUKS_UUID&gt; none luks,discard</span>
 cat /etc/fstab                 <span class="pl-c"><span class="pl-c">#</span> → / and /home on /dev/mapper/fedora_crypt</span>
 cat /etc/kernel/cmdline        <span class="pl-c"><span class="pl-c">#</span> → contains rd.luks.uuid= and rd.luks.name=</span>
+grep rd.luks /etc/default/grub               <span class="pl-c"><span class="pl-c">#</span> → both, in GRUB_CMDLINE_LINUX_DEFAULT</span>
 grep rd.luks /boot/loader/entries/<span class="pl-k">*</span>.conf     <span class="pl-c"><span class="pl-c">#</span> → EVERY entry has both</span>
 cat /etc/dracut.conf.d/99-luks.conf          <span class="pl-c"><span class="pl-c">#</span> → add_dracutmodules+=" crypt dm btrfs "</span></code></pre></div>
 <p>Fix whatever is missing:</p>
@@ -232,7 +242,10 @@ cat /etc/dracut.conf.d/99-luks.conf          <span class="pl-c"><span class="pl-
 <span class="pl-c1">echo</span> <span class="pl-s"><span class="pl-pds">"</span>fedora_crypt UUID=<span class="pl-smi">$LUKS_UUID</span> none luks,discard<span class="pl-pds">"</span></span> <span class="pl-k">&gt;&gt;</span> /etc/crypttab
 
 <span class="pl-c"><span class="pl-c">#</span> kernel cmdline (source of truth for future kernel installs)</span>
-<span class="pl-c1">echo</span> <span class="pl-s"><span class="pl-pds">"</span> rd.luks.uuid=<span class="pl-smi">$LUKS_UUID</span> rd.luks.name=<span class="pl-smi">$LUKS_UUID</span>=fedora_crypt<span class="pl-pds">"</span></span> <span class="pl-k">&gt;&gt;</span> /etc/kernel/cmdline
+sed -i <span class="pl-s"><span class="pl-pds">"</span>1s|<span class="pl-cce">\$</span>| rd.luks.uuid=<span class="pl-smi">$LUKS_UUID</span> rd.luks.name=<span class="pl-smi">$LUKS_UUID</span>=fedora_crypt|<span class="pl-pds">"</span></span> /etc/kernel/cmdline
+
+<span class="pl-c"><span class="pl-c">#</span> GRUB's defaults: a plain grub2-mkconfig rewrites every boot entry from them</span>
+sed -i <span class="pl-s"><span class="pl-pds">"</span>s|^GRUB_CMDLINE_LINUX_DEFAULT=<span class="pl-cce">\"</span>|&amp;rd.luks.uuid=<span class="pl-smi">$LUKS_UUID</span> rd.luks.name=<span class="pl-smi">$LUKS_UUID</span>=fedora_crypt |<span class="pl-pds">"</span></span> /etc/default/grub
 
 <span class="pl-c"><span class="pl-c">#</span> dracut modules</span>
 <span class="pl-c1">echo</span> <span class="pl-s"><span class="pl-pds">'</span>add_dracutmodules+=" crypt dm btrfs "<span class="pl-pds">'</span></span> <span class="pl-k">&gt;</span> /etc/dracut.conf.d/99-luks.conf
@@ -242,13 +255,16 @@ cat /etc/dracut.conf.d/99-luks.conf          <span class="pl-c"><span class="pl-
 <span class="pl-c"><span class="pl-c">#</span> rebuild every initramfs</span>
 dracut --regenerate-all --force
 
-<span class="pl-c"><span class="pl-c">#</span> update every BLS entry</span>
+<span class="pl-c"><span class="pl-c">#</span> update every BLS entry (if the install opens another LUKS volume at boot, put</span>
+<span class="pl-c"><span class="pl-c">#</span> that one's two arguments in here too: grubby removes the ones left out; and in</span>
+<span class="pl-c"><span class="pl-c">#</span> /etc/default/grub, above)</span>
 grubby --update-kernel=ALL \
        --args=<span class="pl-s"><span class="pl-pds">"</span>rd.luks.uuid=<span class="pl-smi">$LUKS_UUID</span> rd.luks.name=<span class="pl-smi">$LUKS_UUID</span>=fedora_crypt<span class="pl-pds">"</span></span>
 
-<span class="pl-c"><span class="pl-c">#</span> regenerate the real grub.cfg — note the /boot path, NOT the ESP path</span>
-grub2-mkconfig -o /boot/grub2/grub.cfg</code></pre></div>
-<p>Then exit, unmount, reboot:</p>
+<span class="pl-c"><span class="pl-c">#</span> regenerate the real grub.cfg — note the /boot path, NOT the ESP path — and</span>
+<span class="pl-c"><span class="pl-c">#</span> leave the boot entries as they are now</span>
+grub2-mkconfig --no-grubenv-update -o /boot/grub2/grub.cfg</code></pre></div>
+<p>Run the six checks once more. Then exit, unmount, reboot:</p>
 <div class="codeblock"><pre><code><span class="pl-c1">exit</span>
 sudo umount -R /mnt
 sudo cryptsetup close fedora_crypt
@@ -260,9 +276,11 @@ sudo reboot</code></pre></div>
 <code>/dev/mapper/luks-&lt;UUID&gt;</code>, but fstab says <code>/dev/mapper/fedora_crypt</code>. The
 names do not match, root never mounts. You need <em>both</em> parameters.</li>
 <li>
-<strong>BLS entries not updated.</strong> Fedora uses Boot Loader Specification entries.
-Editing <code>/etc/default/grub</code> and running <code>grub2-mkconfig</code> does <strong>not</strong> touch
-<code>/boot/loader/entries/*.conf</code>. Use <code>grubby --update-kernel=ALL</code>.</li>
+<strong>The arguments are not in the boot entries.</strong> GRUB boots the entries in
+<code>/boot/loader/entries/</code>. <code>grubby --update-kernel=ALL</code> puts arguments there, but
+on Fedora Asahi not into <code>/etc/default/grub</code>, and <code>grub2-mkconfig</code> replaces the
+ones in the entries with those in that file. So they have to be in both, or
+the next <code>grub2-mkconfig</code> takes them off again.</li>
 </ol>
 <hr>
 <h2 id="first-boot-fails-with-selinux-denials">First boot fails with SELinux denials</h2>
@@ -319,7 +337,12 @@ sudo tee /mnt/efi/EFI/fedora/grub.cfg <span class="pl-k">&gt;</span>/dev/null <s
 <span class="pl-s">configfile <span class="pl-cce">\$</span>prefix/grub.cfg</span>
 <span class="pl-s"><span class="pl-k">STUB</span></span>
 sudo umount /mnt/efi</code></pre></div>
-<p>Install <code>boot-guards/</code> afterwards so it cannot happen again.</p>
+<p>Install <code>boot-guards/</code> afterwards so it cannot happen again. If they are there
+already, nothing more is needed: at the next boot the guard sees that the new
+stub loads this system's <code>/boot</code>, and records it. If <code>systemctl --failed</code> lists
+<code>esp-grub-stub-guard.service</code>, the stub is wrong and the guard has nothing good
+to put back: write it as above, then run
+<code>sudo /usr/local/sbin/esp-grub-stub-rebaseline</code>.</p>
 <hr>
 <h2 id="passphrase-change">Passphrase change</h2>
 <p>If you mistyped during <code>luksFormat</code> and want to change it, <strong>pair the change with
@@ -354,8 +377,8 @@ reinstall Fedora Asahi and restore from the backup you took before you began
 (<a href="https://github.com/doug445/AsahiLocker/blob/main/docs/INSTALL.md#before-you-begin">INSTALL.md → Before you begin</a>, item 2).</p>
 <p>When asking for help, include:</p>
 <div class="codeblock"><pre><code>sudo cryptsetup luksDump /dev/nvme0n1p6 <span class="pl-k">|</span> head -30
-cat /etc/crypttab /etc/fstab /etc/kernel/cmdline
-grep options /boot/loader/entries/<span class="pl-k">*</span>.conf</code></pre></div>
+sudo cat /etc/crypttab /etc/fstab /etc/kernel/cmdline
+sudo grep -r ^options /boot/loader/entries/</code></pre></div>
 <p>plus the <code>luks-deploy-*.log</code> from the run.</p>
 
 <p class="backlink"><a href="../">← Back to the full guide: encrypt Fedora Asahi Remix with LUKS2, in place</a></p>
@@ -369,7 +392,7 @@ grep options /boot/loader/entries/<span class="pl-k">*</span>.conf</code></pre><
       <a href="https://github.com/doug445/AsahiLocker/releases">Releases</a> ·
       <a href="https://github.com/doug445/AsahiLocker/issues">Issues</a></p>
     <p>Unofficial. Not affiliated with or endorsed by Asahi Linux, the Fedora Project or Apple.</p>
-    <p>Copyright © 2026 William MacKinnon. Code under the MIT licence. Page last updated 2026-12-03.</p>
+    <p>Copyright © 2026 William MacKinnon. Code under the MIT licence. Page last updated 2026-12-23.</p>
   </div>
 </footer>
 

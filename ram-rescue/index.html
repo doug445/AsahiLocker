@@ -20,7 +20,7 @@
 <meta property="og:image:width" content="1280">
 <meta property="og:image:height" content="720">
 <meta property="article:published_time" content="2026-11-20">
-<meta property="article:modified_time" content="2026-11-27">
+<meta property="article:modified_time" content="2026-12-23">
 <meta name="twitter:card" content="summary_large_image">
 <script type="application/ld+json">
 {
@@ -32,7 +32,7 @@
       "headline": "Encrypting Fedora Asahi Remix from a RAM-only rescue, with no USB stick",
       "description": "Encrypt an installed Fedora Asahi Remix system with LUKS2 without a USB stick or a second install: AsahiLocker's ram-rescue.sh boots your own kernel from RAM and encrypts the root in place, surviving a power cut midway.",
       "datePublished": "2026-11-20",
-      "dateModified": "2026-11-27",
+      "dateModified": "2026-12-23",
       "image": "https://doug445.github.io/AsahiLocker/asahilocker-logo.jpg",
       "inLanguage": "en",
       "author": {
@@ -100,7 +100,7 @@
     <p class="lede">Encrypt an installed Fedora Asahi Remix system with LUKS2 without a USB stick or a second install: AsahiLocker's ram-rescue.sh boots your own kernel from RAM and encrypts the root in place, surviving a power cut midway.</p>
     <p class="meta">Part of the <a href="../">AsahiLocker guide</a>. This page is
       <a href="https://github.com/doug445/AsahiLocker/blob/main/docs/RAM-RESCUE.md"><code>docs/RAM-RESCUE.md</code></a> from the repository,
-      last changed 2026-11-27.</p>
+      last changed 2026-12-23.</p>
   </div>
 </header>
 
@@ -149,7 +149,8 @@ refuses a weak one.</li>
 <ul>
 <li>The stock Fedora Asahi Remix layout: btrfs root, plus separate ext4 <code>/boot</code>
 and EFI partitions. <code>ram-rescue.sh</code> checks this and refuses anything else,
-including a root that is already encrypted.</li>
+including a root that is already encrypted, and one that spans <a href="../faq/#my-root-is-on-two-partitions">two
+partitions</a>.</li>
 <li>
 <code>gdisk</code> (for <code>sgdisk</code>) and <code>cracklib-dicts</code>: <code>sudo dnf install gdisk cracklib-dicts</code>. <code>ram-rescue.sh</code> lists anything else it misses.</li>
 <li>200 MiB free on <code>/boot</code>. The image is about 55 MiB.</li>
@@ -352,7 +353,7 @@ the other two routes</li>
       <a href="https://github.com/doug445/AsahiLocker/releases">Releases</a> ·
       <a href="https://github.com/doug445/AsahiLocker/issues">Issues</a></p>
     <p>Unofficial. Not affiliated with or endorsed by Asahi Linux, the Fedora Project or Apple.</p>
-    <p>Copyright © 2026 William MacKinnon. Code under the MIT licence. Page last updated 2026-11-27.</p>
+    <p>Copyright © 2026 William MacKinnon. Code under the MIT licence. Page last updated 2026-12-23.</p>
   </div>
 </footer>
 
