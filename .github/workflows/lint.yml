@@ -39,7 +39,7 @@ jobs:
       - uses: actions/checkout@v7
       - name: command-line smoke test
         run: bash tests/cli-smoke-test.sh
-      - name: default KDF profile and plain-swap check
+      - name: default KDF profile, plain-swap check, unlock arguments
         run: bash tests/deploy-checks-test.sh
 
   uboot-efivar:
@@ -70,18 +70,20 @@ jobs:
       - name: install cryptsetup + btrfs-progs
         run: |
           sudo apt-get update -q
-          sudo apt-get install -y -q cryptsetup-bin btrfs-progs gdisk dosfstools
+          sudo apt-get install -y -q cryptsetup-bin btrfs-progs gdisk dosfstools dmsetup
       - name: loopback core test
         run: sudo bash tests/loopback-core-test.sh
       - name: multi-install partition selection test
         # timeout, so a blocked helper fails the step in five minutes rather
         # than holding a runner for an hour, which it did once on x86.
         run: sudo timeout 300 bash tests/multi-install-selection-test.sh
+      - name: a root on two partitions, and two /boot with one UUID
+        run: sudo timeout 300 bash tests/btrfs-pool-test.sh
       - name: luks-mount.sh on a loop-image install, plain and encrypted
         run: sudo timeout 300 bash tests/luks-mount-test.sh
       - name: boot tripwire on a throwaway /boot tree
         run: sudo timeout 300 bash tests/boot-tripwire-test.sh
-      - name: boot guards, installed over 3.1.0's, re-run, removed
+      - name: boot guards, installed over 3.1.0's, overwritten, re-run, removed
         # Installs units into the runner itself, which is thrown away after
         # the job; the test refuses to run anywhere CI is not set.
         run: sudo CI=true timeout 300 bash tests/boot-guards-test.sh

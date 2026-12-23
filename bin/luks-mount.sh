@@ -64,11 +64,12 @@ need_root() { [ "$(id -u)" -eq 0 ] || fatal "Run with sudo."; }
 
 # ─── The running system ──────────────────────────────────────────────────────
 # Every block device this system has mounted where an OS lives, or swaps onto,
-# followed down through device-mapper to the partitions underneath. Same rule
+# followed down through device-mapper to the partitions underneath, and across
+# to the other partitions of the same btrfs (findmnt names only one). Same rule
 # as luks-deploy.sh: a mount under /mnt or /run/media is NOT the system.
 RUNNING_DEVS=()
 add_running() {
-    local d s seen
+    local d s seen pool
     d=$(printf '%s' "$1" | sed 's/\[.*//')
     [ -n "$d" ] || return 0
     d=$(readlink -f "$d" 2>/dev/null || echo "$d")
@@ -77,6 +78,10 @@ add_running() {
     RUNNING_DEVS+=("$d")
     for s in "/sys/class/block/$(basename "$d")/slaves/"*; do
         [ -e "$s" ] && add_running "/dev/$(basename "$s")"
+    done
+    for pool in /sys/fs/btrfs/*/devices/"$(basename "$d")"; do
+        [ -e "$pool" ] || continue
+        for s in "$(dirname "$pool")"/*; do add_running "/dev/$(basename "$s")"; done
     done
     return 0
 }
@@ -109,6 +114,37 @@ mapper_of() {
     return 1
 }
 
+# A value from the btrfs superblock on $1 (num_devices, fsid, dev_item.devid).
+btrfs_super() {
+    btrfs inspect-internal dump-super "$1" 2>/dev/null | awk -v f="$2" '$1 == f { v = $2 } END { print v }' || true
+}
+# How many partitions the btrfs on $1 is on; 1 when that cannot be read.
+btrfs_parts() {
+    local n
+    n=$(btrfs_super "$1" num_devices)
+    case "$n" in ''|*[!0-9]*) n=1 ;; esac
+    echo "$n"
+}
+# How many of them can be read now: the ones still locked are missing.
+btrfs_parts_here() {
+    local d
+    blkid -c /dev/null -t "UUID=$(btrfs_super "$1" fsid)" -o device 2>/dev/null \
+        | while IFS= read -r d; do btrfs_super "$d" dev_item.devid; done | sort -u | grep -c . || true
+}
+# The LUKS partitions nothing has opened, as commands to type. (The RAM rescue
+# is a root shell without sudo.)
+locked_luks() {
+    local NAME FSTYPE line sudo=sudo
+    command -v sudo >/dev/null 2>&1 || sudo=""
+    while IFS= read -r line; do
+        NAME=""; FSTYPE=""
+        eval "$line"    # lsblk -P hex-escapes anything unsafe
+        [ "$FSTYPE" = crypto_LUKS ] && [ -b "/dev/$NAME" ] || continue
+        ! compgen -G "/sys/class/block/$NAME/holders/*" >/dev/null || continue    # open already
+        echo "      ${sudo:+$sudo }cryptsetup open /dev/$NAME am-$NAME"
+    done < <(lsblk -P -o NAME,FSTYPE 2>/dev/null)
+}
+
 # True when the LUKS2 header on $1 still requires reencryption: an in-place
 # encryption that was interrupted. The dump goes into a variable first, as in
 # luks-deploy.sh: piped straight into grep -q under pipefail, a producer cut
@@ -123,7 +159,7 @@ reencrypt_pending() {
 cmd_list() {
     need_root
     collect_running
-    local NAME FSTYPE SIZE LABEL line dev state where m n=0
+    local NAME FSTYPE SIZE LABEL line dev state where m parts n=0
     printf '%s%-18s %-12s %7s  %-10s %s%s\n' "$BLD" "PARTITION" "TYPE" "SIZE" "LABEL" "STATE" "$NC"
     while IFS= read -r line; do
         NAME=""; FSTYPE=""; SIZE=""; LABEL=""
@@ -132,24 +168,30 @@ cmd_list() {
         dev="/dev/$NAME"
         [ -b "$dev" ] || continue
         [ "$(lsblk -dno TYPE "$dev" 2>/dev/null)" = part ] || continue
+        m=""; [ "$FSTYPE" != crypto_LUKS ] || m=$(mapper_of "$dev" || true)
         if is_running "$dev"; then
-            state="this system, running (to encrypt it: ram-rescue.sh, or a live USB)"
+            state="this system, running, encrypted"
+            [ "$FSTYPE" = crypto_LUKS ] || state="this system, running (to encrypt it: ram-rescue.sh, or a live USB)"
         elif [ "$FSTYPE" = crypto_LUKS ]; then
             if reencrypt_pending "$dev"; then
                 state="encryption INTERRUPTED — run luks-deploy.sh on it to resume"
             else
                 state="encrypted"
             fi
-            m=$(mapper_of "$dev" || true)
             [ -n "$m" ] && state="$state, unlocked as $m"
         else
             state="not encrypted"
         fi
+        # Two rows for one install: say that they belong together.
+        if [ "$FSTYPE" = btrfs ] || [ -n "$m" ]; then
+            parts=$(btrfs_parts "${m:-$dev}")
+            [ "$parts" -le 1 ] || state="$state, one of $parts partitions of the same btrfs"
+        fi
         where=$(findmnt -rno TARGET -S "$dev" 2>/dev/null | head -1 || true)
-        [ -z "$where" ] && [ -n "${m:-}" ] && where=$(findmnt -rno TARGET -S "$m" 2>/dev/null | head -1 || true)
+        [ -z "$where" ] && [ -n "$m" ] && where=$(findmnt -rno TARGET -S "$m" 2>/dev/null | head -1 || true)
         [ -n "$where" ] && ! is_running "$dev" && state="$state, mounted on $where"
         printf '%-18s %-12s %7s  %-10s %s\n' "$dev" "$FSTYPE" "$SIZE" "${LABEL:--}" "$state"
-        n=$((n + 1)); m=""
+        n=$((n + 1))
     done < <(lsblk -Ppo NAME,FSTYPE,SIZE,LABEL 2>/dev/null | sed 's/NAME="\/dev\//NAME="/')
     [ "$n" -gt 0 ] || echo "(no btrfs or LUKS partitions found)"
 }
@@ -211,12 +253,27 @@ do_mount() {
     [ "$(blkid -s TYPE -o value "$dev" 2>/dev/null)" = btrfs ] \
         || { [ -n "$opened" ] && cryptsetup close "$opened"; fatal "$dev does not hold btrfs."; }
 
+    # A btrfs on several partitions mounts only when each of them can be read.
+    local parts here
+    btrfs device scan >/dev/null 2>&1 || true    # where no udev has told the kernel
+    parts=$(btrfs_parts "$dev"); here=$(btrfs_parts_here "$dev")
+    if [ "$here" -lt "$parts" ]; then
+        [ -z "$opened" ] || cryptsetup close "$opened"
+        warn "$root is one of $parts partitions of the same btrfs, and only $here can be read."
+        warn "Unlock the rest, then run this again. Locked here:"
+        locked_luks >&2
+        fatal "Part of the filesystem is not there. Nothing was mounted."
+    fi
+
     # Record before mounting anything, so umount can undo a half-finished mount.
     printf 'root=%s\nmapper=%s\ndir=%s\n' "$root" "$opened" "$dir" > "$(state_file "$dir")"
 
     # Which subvolume is the system: the one holding etc/fstab.
     top=$(mktemp -d /run/asahilocker-top.XXXXXX)
-    mount -o "ro,subvolid=5" "$dev" "$top"
+    if ! mount -o "ro,subvolid=5" "$dev" "$top"; then
+        rmdir "$top"; do_umount "$dir" quiet
+        fatal "$dev does not mount; the reason is above, and in dmesg."
+    fi
     sub=""
     for cand in root @rootfs @; do
         [ -f "$top/$cand/etc/fstab" ] && { sub="$cand"; break; }
@@ -349,11 +406,14 @@ cmd_status() {
 }
 
 case "${1:-}" in
-    list)    shift; cmd_list "$@" ;;
+    list|status) [ $# -eq 1 ] || fatal "$1 takes no arguments." ;;
+esac
+case "${1:-}" in
+    list)    cmd_list ;;
     mount)   shift; cmd_mount "$@" ;;
     chroot)  shift; cmd_chroot "$@" ;;
     umount|unmount) shift; cmd_umount "$@" ;;
-    status)  shift; cmd_status ;;
+    status)  cmd_status ;;
     -h|--help|help) usage 0 ;;
     *) usage 1 ;;
 esac

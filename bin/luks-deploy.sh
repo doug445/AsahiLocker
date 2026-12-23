@@ -124,6 +124,11 @@ fi
 # Here, before the log is opened and the cleanup trap is armed: a forgotten
 # sudo gets one line, not a stray log file and a page of recovery advice.
 [ "$EUID" -eq 0 ] || { echo "Must run as root: sudo $0${*:+ $*}" >&2; exit 1; }
+# For the commands the messages give to type. The RAM rescue (an initrd) is a
+# root shell without sudo, and has a launcher of its own for this script.
+SUDO="sudo "; command -v sudo >/dev/null 2>&1 || SUDO=""
+RUN_ME="$0"
+if [ -f /etc/initrd-release ] && command -v asahilocker >/dev/null 2>&1; then RUN_ME=asahilocker; fi
 
 # ─── Non-interactive passphrase (fleet / automated testing) ──────────────────
 # LUKS_PASSPHRASE_FILE=<path>: read the passphrase from a file instead of the
@@ -645,44 +650,6 @@ cleanup() {
 }
 trap cleanup EXIT
 
-# ─── Partial Previous Run Detection ─────────────────────────────────────────
-# If a previous run was interrupted, detect and warn
-if [ -b "/dev/mapper/${LUKS_NAME}" ]; then
-    # Not always a leftover. An install this tool encrypted is itself unlocked
-    # as ${LUKS_NAME}; run from there to encrypt a second install, the name is
-    # simply taken, by the root filesystem. That used to be reported as a
-    # stale mapper from a previous run, offered for closing, and ended in
-    # "Could not close ... (still in use?)" with no way forward on offer.
-    _root_src=$(findmnt -n -o SOURCE / 2>/dev/null | sed 's/\[.*//' || true)
-    if [ -n "$_root_src" ] \
-       && [ "$(readlink -f "$_root_src" 2>/dev/null || true)" = "$(readlink -f "/dev/mapper/${LUKS_NAME}")" ]; then
-        fatal "The system you are running is itself encrypted, and unlocked as
-       /dev/mapper/${LUKS_NAME}: the name this script gives the volume it creates.
-       Give the install you are about to encrypt a name of its own and run again:
-           sudo LUKS_MAPPER_NAME=${LUKS_NAME}2 $0${*:+ $*}
-       Each install keeps its name in its own crypttab, so the two never meet."
-    fi
-    unset _root_src
-    warn "Found /dev/mapper/${LUKS_NAME} already open from a previous run!"
-    echo "  keep  = leave it open and reuse it (saves a passphrase prompt in config-only mode)"
-    echo "  close = close it and start fresh"
-    read -r -p "Keep or close? (keep/close): " STALE_CHOICE
-    umount -R /mnt 2>/dev/null || true
-    case "$STALE_CHOICE" in
-        keep)
-            log "  Keeping ${LUKS_NAME} open — it will be reused."
-            ;;
-        close)
-            cryptsetup close "${LUKS_NAME}" 2>/dev/null \
-                || fatal "Could not close ${LUKS_NAME} (still in use?). Close it manually and re-run."
-            log "  Closed stale ${LUKS_NAME}."
-            ;;
-        *)
-            fatal "Answer 'keep' or 'close'. Nothing was changed."
-            ;;
-    esac
-fi
-
 # ─── Dependency Check ────────────────────────────────────────────────────────
 log "Checking required tools..."
 MISSING=()
@@ -791,7 +758,7 @@ _depth=0
 while [ -b "$RUNNING_ROOT_BASE" ] \
    && [ -z "$(lsblk -dno PKNAME "$RUNNING_ROOT_BASE" 2>/dev/null | head -1)" ] \
    && [ "$_depth" -lt 8 ]; do
-    _next=$(block_slaves "$RUNNING_ROOT_BASE" | head -1)
+    _next=$(block_slaves "$RUNNING_ROOT_BASE" | head -1 || true)
     [ -n "$_next" ] || break
     RUNNING_ROOT_BASE="$_next"
     _depth=$((_depth + 1))
@@ -810,7 +777,7 @@ fi
 # Every block device the running system has mounted or is swapping onto.
 RUNNING_DEVS=()
 _add_running_dev() {
-    local raw="$1" d seen slave
+    local raw="$1" d seen slave pool member
     d=$(printf '%s' "$raw" | sed 's/\[.*//')          # btrfs: strip [/subvol]
     [ -n "$d" ] || return 0
     d=$(readlink -f "$d" 2>/dev/null || echo "$d")
@@ -827,6 +794,12 @@ _add_running_dev() {
     while IFS= read -r slave; do
         [ -n "$slave" ] && _add_running_dev "$slave"
     done < <(block_slaves "$d")
+    # And sideways: a btrfs filesystem on several partitions is mounted from
+    # one of them, the only one findmnt names. The kernel lists them all.
+    for pool in /sys/fs/btrfs/*/devices/"${d##*/}"; do
+        [ -e "$pool" ] || continue
+        for member in "${pool%/*}"/*; do _add_running_dev "/dev/${member##*/}"; done
+    done
 }
 # Only the mounts that ARE this system. udisks on a live desktop automounts
 # the target's partitions under /run/media, and a hand mount lands under /mnt;
@@ -858,6 +831,49 @@ is_running_dev() {
     done
     return 1
 }
+
+# ─── Partial Previous Run Detection ─────────────────────────────────────────
+# If a previous run was interrupted, detect and warn
+if [ -b "/dev/mapper/${LUKS_NAME}" ]; then
+    # Not always a leftover. An install this tool encrypted is itself unlocked
+    # as ${LUKS_NAME}; run from there to encrypt a second install, the name is
+    # simply taken, by the root filesystem. That used to be reported as a
+    # stale mapper from a previous run, offered for closing, and ended in
+    # "Could not close ... (still in use?)" with no way forward on offer. (On a
+    # root on two partitions it still did, up to 4.2.2, whenever the kernel
+    # named the other one as the source of /.)
+    if is_running_dev "/dev/mapper/${LUKS_NAME}"; then
+        fatal "The system you are running is itself encrypted, and unlocked as
+       /dev/mapper/${LUKS_NAME}: the name this script gives the volume it creates.
+       Give the install you are about to encrypt a name of its own and run again:
+           sudo LUKS_MAPPER_NAME=${LUKS_NAME}2 $0${*:+ $*}
+       Each install keeps its name in its own crypttab, so the two never meet."
+    fi
+    warn "Found /dev/mapper/${LUKS_NAME} already open from a previous run!"
+    echo "  keep  = leave it open and reuse it (saves a passphrase prompt in config-only mode)"
+    echo "  close = close it and start fresh"
+    read -r -p "Keep or close? (keep/close): " STALE_CHOICE
+    case "$STALE_CHOICE" in
+        keep|close) ;;
+        *) fatal "Answer 'keep' or 'close'. Nothing was changed." ;;
+    esac
+    # A run that was killed leaves its mounts behind: the install on /mnt, with
+    # /boot and /dev inside it. Whatever else is on /mnt is the operator's.
+    umount -R /mnt_temp 2>/dev/null || true
+    _stale_uuid=$(blkid -s UUID -o value "/dev/mapper/${LUKS_NAME}" 2>/dev/null || true)
+    if [ -n "$_stale_uuid" ] \
+       && [ "$(findmnt -n -o UUID --mountpoint /mnt 2>/dev/null | tail -n 1)" = "$_stale_uuid" ]; then
+        umount -R /mnt 2>/dev/null || true
+    fi
+    unset _stale_uuid
+    if [ "$STALE_CHOICE" = keep ]; then
+        log "  Keeping ${LUKS_NAME} open — it will be reused."
+    else
+        cryptsetup close "${LUKS_NAME}" 2>/dev/null \
+            || fatal "Could not close ${LUKS_NAME} (still in use?). Close it manually and re-run."
+        log "  Closed stale ${LUKS_NAME}."
+    fi
+fi
 
 # M3 (t8122) behind m1n1 older than 1.9.1: U-Boot sees no USB mass storage at
 # all, so the live USB the installed-system warning sends the user for never
@@ -1015,6 +1031,354 @@ pick_no_input() {
     exit 1
 }
 
+# ─── What the disks' own boot files say ──────────────────────────────────────
+# Partition numbers are a guess about which partitions belong together. The
+# boot files, none of them encrypted, state it:
+#   - a /boot partition's BLS entries name the root they start (root=UUID=,
+#     rd.luks.uuid=) and the mapper name of every LUKS container they open
+#     (rd.luks.name=<uuid>=<name>);
+#   - the GRUB stub on an EFI partition names the /boot it loads.
+# scan_boot_hints collects that, one fact per line, for the menu defaults:
+#   HINT_LUKS_NAMES  "<boot partition> <luks uuid> <mapper name>"
+#   HINT_BOOT_ROOTS  "<boot partition> <uuid of a root it starts>"
+#   HINT_STUB_BOOTS  "<uuid of a /boot that a stub loads>"
+# In the menus these only move a default: every guard and cross-check runs as
+# before. A partition that cannot be read gives no hints, and is not an error.
+# Read-only mounts; noload keeps ext4 from replaying a journal, which writes.
+HINTS_SCANNED=0; HINT_LUKS_NAMES=""; HINT_BOOT_ROOTS=""; HINT_STUB_BOOTS=""
+scan_boot_hints() {
+    local NAME FSTYPE lsblk_line name dev dir mnt opts text
+    HINTS_SCANNED=1
+    while IFS= read -r lsblk_line; do
+        NAME=""; FSTYPE=""
+        eval "$lsblk_line"    # safe: lsblk -P hex-escapes unsafe characters
+        name="$NAME"; dev="/dev/$name"
+        case "$FSTYPE" in
+            ext4) opts=ro,noload,nosuid,nodev,noexec ;;
+            vfat) opts=ro,nosuid,nodev,noexec ;;
+            *) continue ;;
+        esac
+        echo "$name" | grep -q "^loop" && continue
+        [ -b "$dev" ] || continue
+        # Already mounted (a live desktop automounts): read it where it is.
+        mnt=""
+        dir=$(findmnt -no TARGET -S "$dev" 2>/dev/null | head -1 || true)
+        if [ -z "$dir" ]; then
+            mnt=$(mktemp -d /tmp/luks-hints.XXXXXX) || continue
+            if ! mount -t "$FSTYPE" -o "$opts" "$dev" "$mnt" 2>/dev/null; then
+                rmdir "$mnt" 2>/dev/null || true
+                continue
+            fi
+            dir="$mnt"
+        fi
+        if [ "$FSTYPE" = ext4 ]; then
+            # BLS entries only: a grub.cfg also lists other installs' roots
+            # (os-prober), which would tie this /boot to the wrong one.
+            text=$(cat "$dir"/loader/entries/*.conf 2>/dev/null | grep '^options' | tr ' \t' '\n\n' || true)
+            HINT_LUKS_NAMES+=$(sed -n 's/^rd\.luks\.name=\([^=]*\)=\(.*\)$/\1 \2/p' <<<"$text" \
+                               | sort -u | sed "s|^|$dev |")$'\n'
+            HINT_BOOT_ROOTS+=$(sed -n -e 's/^root=UUID=//p' -e 's/^rd\.luks\.uuid=\(luks-\)\{0,1\}//p' \
+                                      -e 's/^rd\.luks\.name=\([^=]*\)=.*$/\1/p' <<<"$text" \
+                               | sort -u | sed "s|^|$dev |")$'\n'
+        else
+            # The first search line is the stub's own, whatever follows it.
+            HINT_STUB_BOOTS+=$(for text in "$dir"/EFI/*/grub.cfg; do
+                    [ -f "$text" ] || continue
+                    sed -n '/^[[:space:]]*search.*fs-uuid/{p;q;}' "$text" 2>/dev/null \
+                        | grep -oE '[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}' | head -1 || true
+                done)$'\n'
+        fi
+        if [ -n "$mnt" ]; then
+            umount "$mnt" 2>/dev/null || warn "  could not unmount $mnt ($dev, read-only)"
+            rmdir "$mnt" 2>/dev/null || true
+        fi
+    done < <(lsblk -P -o NAME,FSTYPE 2>/dev/null)
+    return 0
+}
+
+# ─── One btrfs on several partitions ─────────────────────────────────────────
+# `btrfs device add` makes one filesystem out of several partitions. Such a
+# root mounts only when all of them can be read, and one that is still locked
+# cannot. Up to 4.2.2 this script took every root for a single partition. A
+# fresh encryption then shrank the partition btrfs counts as device 1, which
+# need not be the one it went on to encrypt: that one lost its last 32 MiB to
+# the LUKS header, and the filesystem no longer mounted. A configuration-only
+# run took the other container's rd.luks arguments off every boot entry.
+# Now a fresh encryption of such a root is refused before anything is changed;
+# a configuration-only run names what is still locked, and keeps the others in
+# the boot configuration.
+ROOT_DEVICES=1    # how many partitions the root filesystem is on
+ROOT_POOL=""      # "<btrfs device id> <device>", each one that can be read now
+POOL_LUKS=""      # "<luks uuid> <mapper name> <partition>", the other containers
+POOL_PLAIN=""     # the others that are in no LUKS container
+
+# btrfs_super DEV FIELD: a value from the btrfs superblock on DEV, mounted or
+# not (num_devices, dev_item.devid). Nothing when it cannot be read.
+btrfs_super() {
+    btrfs inspect-internal dump-super "$1" 2>/dev/null \
+        | awk -v f="$2" '$1 == f { v = $2 } END { print v }' || true
+}
+
+# pool_read DEV: how many partitions the btrfs on DEV is on, and which of them
+# can be read. From the superblocks, so nothing has to be mounted.
+pool_read() {
+    local dev
+    ROOT_POOL=""
+    ROOT_DEVICES=$(btrfs_super "$1" num_devices)
+    case "$ROOT_DEVICES" in ''|*[!0-9]*) ROOT_DEVICES=1 ;; esac
+    [ "$ROOT_DEVICES" -gt 1 ] || return 0
+    ROOT_POOL=$(blkid -c /dev/null -t "UUID=$(btrfs_super "$1" fsid)" -o device 2>/dev/null \
+        | while IFS= read -r dev; do echo "$(btrfs_super "$dev" dev_item.devid) $dev"; done \
+        | sort -n | awk 'NF == 2 && !seen[$1]++' || true)
+}
+
+# crypt_parent DEV: "<partition> <mapper name>" of the encrypted container DEV
+# is in, however many layers down. Nothing when it is in none.
+crypt_parent() {
+    local d below
+    d=$(readlink -f "$1" 2>/dev/null || echo "$1"); d=${d##*/}
+    below=$(block_slaves "$d" | head -1 || true)
+    [ -n "$below" ] || return 0
+    case "$(cat "/sys/class/block/$d/dm/uuid" 2>/dev/null || true)" in
+        CRYPT-*) echo "$below $(cat "/sys/class/block/$d/dm/name")" ;;
+        *) crypt_parent "$below" ;;
+    esac
+}
+
+# boot_luks_names UUID: the mapper names that $TARGET_BOOT's entries give that
+# LUKS container (rd.luks.name=), one a line; normally one, or none.
+boot_luks_names() {
+    awk -v b="$(readlink -f "$TARGET_BOOT")" -v u="$1" '$1 == b && $2 == u { print $3 }' \
+        <<<"$HINT_LUKS_NAMES" | sort -u
+}
+
+# The partitions in $ROOT_POOL, one a line, for the messages below.
+pool_list() {
+    local id dev part
+    while read -r id dev; do
+        [ -n "$dev" ] || continue
+        part=$(crypt_parent "$dev")
+        echo "      $dev  ($(lsblk -dno SIZE "$dev" 2>/dev/null | tr -d ' '), btrfs device $id${part:+, in ${part%% *}})"
+    done <<<"$ROOT_POOL"
+}
+
+# Fresh encryption: 0 when the filesystem on $TARGET_ROOT is on that partition
+# only; 1, having said what to do about it, when it is on others as well.
+pool_ok_to_encrypt() {
+    local id dev others="" have
+    pool_read "$TARGET_ROOT"
+    [ "$ROOT_DEVICES" -gt 1 ] || return 0
+    while read -r id dev; do
+        [ -n "$dev" ] || continue
+        [ "$(readlink -f "$dev")" = "$(readlink -f "$TARGET_ROOT")" ] || others+=" $dev"
+    done <<<"$ROOT_POOL"
+    have=$(grep -c . <<<"$ROOT_POOL" || true)
+    err "The btrfs filesystem on $TARGET_ROOT is on $ROOT_DEVICES partitions:"
+    pool_list >&2
+    [ "$have" -ge "$ROOT_DEVICES" ] || err "      and $((ROOT_DEVICES - have)) more that cannot be read from here"
+    err "  This script encrypts one partition. Whatever is on the others would stay"
+    err "  in plain text, so it stops here. First move everything onto one of them,"
+    err "  from the installed system:"
+    err "      sudo btrfs device remove${others:- <the other partitions>} /"
+    err "  and encrypt that one. The space can come back afterwards, in a LUKS"
+    err "  container of its own: docs/FAQ.md, 'My root is on two partitions'."
+    return 1
+}
+
+# The commands that unlock what is still locked: the containers $TARGET_BOOT's
+# entries open, by the name they give them; if they open none, every locked one.
+locked_luks() {
+    local NAME FSTYPE lsblk_line dev uuid name named="" all=""
+    while IFS= read -r lsblk_line; do
+        NAME=""; FSTYPE=""
+        eval "$lsblk_line"    # safe: lsblk -P hex-escapes unsafe characters
+        [ "$FSTYPE" = crypto_LUKS ] || continue
+        dev="/dev/$NAME"
+        [ -b "$dev" ] || dev="/dev/mapper/$NAME"
+        [ -b "$dev" ] || continue
+        # Something is built on it: it is open.
+        ! compgen -G "/sys/class/block/$(basename "$(readlink -f "$dev")")/holders/*" >/dev/null || continue
+        uuid=$(blkid -s UUID -o value "$dev" 2>/dev/null || true)
+        name=$(boot_luks_names "$uuid" | head -1)
+        if [ -z "$name" ] && grep -qxF "$(readlink -f "$TARGET_BOOT") $uuid" <<<"$HINT_BOOT_ROOTS"; then
+            name="luks-$uuid"        # rd.luks.uuid= alone: systemd names it so
+        fi
+        if [ -n "$name" ]; then named+="      ${SUDO}cryptsetup open $dev $name"$'\n'; fi
+        all+="      ${SUDO}cryptsetup open $dev ${name:-crypt_$NAME}"$'\n'
+    done < <(lsblk -P -o NAME,FSTYPE 2>/dev/null)
+    printf '%s' "${named:-$all}"
+}
+
+# Configuration only: 0 when every partition of the root filesystem, open as
+# $1, can be read; 1, having said what to unlock, when one is missing.
+pool_all_open() {
+    local have cmds
+    pool_read "$1"
+    [ "$ROOT_DEVICES" -gt 1 ] || return 0
+    have=$(grep -c . <<<"$ROOT_POOL" || true)
+    [ "$have" -lt "$ROOT_DEVICES" ] || return 0
+    err "The btrfs filesystem in $TARGET_ROOT is on $ROOT_DEVICES partitions, and only $have can be read:"
+    pool_list >&2
+    err "  It does not mount without the rest."
+    cmds=$(locked_luks)
+    if [ -n "$cmds" ]; then
+        err "  Unlock what is still locked, then run this again:"
+        echo "$cmds" >&2
+    else
+        err "  No locked LUKS partition here could hold it. Is a disk missing?"
+    fi
+    return 1
+}
+
+# Configuration only: the other partitions of the filesystem in $DISCOVERY_DEV.
+# Each one in a LUKS container goes into $POOL_LUKS, by the name it is opened
+# under at boot: the entries', else the one in the crypttab ($1), else the one
+# it is open as now. One in no container goes into $POOL_PLAIN.
+pool_others() {
+    local id dev part name uuid now
+    POOL_LUKS=""; POOL_PLAIN=""
+    while read -r id dev; do
+        [ -n "$dev" ] || continue
+        [ "$(readlink -f "$dev")" != "$(readlink -f "$DISCOVERY_DEV")" ] || continue
+        read -r part now <<<"$(crypt_parent "$dev")"
+        uuid=""
+        [ -z "$part" ] || uuid=$(blkid -s UUID -o value "$part" 2>/dev/null || true)
+        if [ -z "$uuid" ]; then
+            POOL_PLAIN+="${POOL_PLAIN:+ }$dev"
+            continue
+        fi
+        name=$(boot_luks_names "$uuid" | head -1)
+        [ -n "$name" ] || name=$(awk -v u="$uuid" \
+            '$1 !~ /^#/ && ($2 == "UUID=" u || $2 == "/dev/disk/by-uuid/" u) { n = $1 } END { print n }' \
+            "$1" 2>/dev/null || true)
+        POOL_LUKS+="$uuid ${name:-$now} $part"$'\n'
+    done <<<"$ROOT_POOL"
+}
+
+# Configuration only: 0 when $TARGET_BOOT's entries open $TARGET_ROOT as
+# $LUKS_NAME, or do not name it yet; 1, having said what to do, when they use
+# another name. crypttab and fstab go by that name too, so carrying on would
+# give one container two names. Either this is not the root but another
+# partition the install opens, or the install has a mapper name of its own.
+# $1: the arguments this script was run with, for the command it prints.
+root_name_ok() {
+    local names other
+    names=$(boot_luks_names "$(blkid -s UUID -o value "$TARGET_ROOT" 2>/dev/null || true)")
+    if [ -z "$names" ] || grep -qxF -- "$LUKS_NAME" <<<"$names"; then return 0; fi
+    names=$(head -1 <<<"$names")
+    other=$(awk -v b="$(readlink -f "$TARGET_BOOT")" -v n="$LUKS_NAME" \
+        '$1 == b && $3 == n { u = $2 } END { print u }' <<<"$HINT_LUKS_NAMES")
+    [ -z "$other" ] || other=$(blkid -U "$other" 2>/dev/null || true)
+    if [ -n "$other" ]; then
+        err "$TARGET_ROOT is not the root of this install. The boot entries on"
+        err "  $TARGET_BOOT open it as '$names', and $other as '$LUKS_NAME'."
+        err "  Run this again and choose $other as ROOT."
+    else
+        err "The boot entries on $TARGET_BOOT open $TARGET_ROOT as '$names', not"
+        err "  as '$LUKS_NAME'. Run this again with the name this install uses:"
+        err "      ${SUDO}LUKS_MAPPER_NAME=$names $RUN_ME${1:+ $1}"
+    fi
+    return 1
+}
+
+# ─── The unlock arguments on a kernel command line ───────────────────────────
+# $LUKS_BOOT_ARGS is the rd.luks.uuid= and rd.luks.name= of every container the
+# root filesystem is in. They go on each command line this script maintains:
+# the boot entries, /etc/kernel/cmdline and /etc/default/grub. Up to 4.2.2 that
+# was left to `grubby --args`, which removes every argument of the same name
+# before it adds one: on an install that opens a second container at boot, that
+# one's pair was gone from all three, and the gate below, looking for the
+# root's alone, passed. These functions touch only words about the containers
+# in $LUKS_BOOT_ARGS, and the gate checks that nothing else went missing.
+
+# luks_words TEXT: its rd.luks.uuid= and rd.luks.name= words, one a line.
+luks_words() { grep -oE "rd\.luks\.(uuid|name)=[^[:space:]\"']+" <<<"$1" || true; }
+
+# luks_word_ours WORD: 0 when it is about a container in $LUKS_BOOT_ARGS.
+luks_word_ours() {
+    local u="${1#rd.luks.*=}"        # <uuid>, luks-<uuid> or <uuid>=<name>
+    u="${u#luks-}"
+    [[ " $LUKS_BOOT_ARGS " == *" rd.luks.uuid=${u%%=*} "* ]]
+}
+
+# merge_luks_args LINE: that command line with $LUKS_BOOT_ARGS on it. A word
+# about one of those containers that says something else (an old mapper name)
+# is replaced; every other word stays. A line that is right stays as it is.
+merge_luks_args() {
+    local w
+    local -a words=() want=() keep=() ours=()
+    read -r -a words <<<"$1"
+    read -r -a want <<<"$LUKS_BOOT_ARGS"
+    for w in ${words[@]+"${words[@]}"}; do
+        case "$w" in
+            rd.luks.uuid=*|rd.luks.name=*)
+                if luks_word_ours "$w"; then ours+=("$w"); continue; fi ;;
+        esac
+        keep+=("$w")
+    done
+    if [ "$(printf '%s\n' ${ours[@]+"${ours[@]}"} | sort)" = "$(printf '%s\n' "${want[@]}" | sort)" ]; then
+        printf '%s\n' "$1"
+    else
+        keep+=("${want[@]}")
+        printf '%s\n' "${keep[*]}"
+    fi
+}
+
+# bls_merge_luks_args ENTRY: the same, on the options line of a boot entry.
+# Replaced in one step, so a power cut leaves the old entry or the new one.
+# 1 when the entry has no options line, or cannot be written.
+bls_merge_luks_args() {
+    local entry="$1" line new out="" found=0 tmp
+    while IFS= read -r line || [ -n "$line" ]; do
+        case "$line" in
+            options[[:space:]]*)
+                if [ "$found" = 0 ]; then
+                    found=1
+                    new=$(merge_luks_args "${line#options}")
+                    [ "$new" != "${line#options}" ] || return 0      # right already
+                    line="options $new"
+                fi ;;
+        esac
+        out+="$line"$'\n'
+    done < "$entry"
+    [ "$found" = 1 ] || return 1
+    tmp=$(mktemp "$entry.XXXXXX") || return 1
+    # cp -a first: the new file takes the entry's mode, owner and label.
+    if cp -a "$entry" "$tmp" && printf '%s' "$out" > "$tmp" && mv -f "$tmp" "$entry"; then return 0; fi
+    rm -f "$tmp"
+    return 1
+}
+
+# missing_luks_args TEXT: the words of $LUKS_BOOT_ARGS it does not have.
+missing_luks_args() {
+    local w have
+    have=$(luks_words "$1")
+    for w in $LUKS_BOOT_ARGS; do
+        grep -qxF -- "$w" <<<"$have" || echo "$w"
+    done
+}
+
+# grub_mkconfig TOOL FILE: write FILE, and nothing else. Fedora's grub2-mkconfig
+# also replaces the options of every boot entry with those in /etc/default/grub.
+# An argument its owner added with grubby is not there (grubby cannot put it into
+# the file Fedora Asahi ships), so up to 4.2.2 encrypting took it off every entry.
+grub_mkconfig() {
+    local opt=""
+    [[ "$("$1" --help 2>/dev/null)" != *--no-grubenv-update* ]] || opt="--no-grubenv-update"
+    "$1" ${opt:+"$opt"} -o "$2" 2>&1
+}
+
+# lost_luks_args OLD NEW: the words in OLD about any other container that NEW
+# does not have.
+lost_luks_args() {
+    local w have
+    have=$(luks_words "$2")
+    while IFS= read -r w; do
+        if [ -z "$w" ] || luks_word_ours "$w"; then continue; fi
+        grep -qxF -- "$w" <<<"$have" || echo "$w"
+    done <<<"$(luks_words "$1" | sort -u)"
+}
+
 pick_partition() {
     # Usage: pick_partition <ROLE> <FSTYPE> <LABEL_HINT_REGEX> [NEAR_DEV]
     # Displays scored numbered list, returns selected device path on stdout.
@@ -1035,6 +1399,8 @@ pick_partition() {
         near_disk=$(lsblk -dno PKNAME "$near_dev" 2>/dev/null | head -1)
         near_num=$(partition_number "$near_dev")
     fi
+    local near_uuid="" uuid
+    [ -n "$near_dev" ] && near_uuid=$(blkid -s UUID -o value "$near_dev" 2>/dev/null || echo "")
 
     # Collect all partitions matching fstype (skip loop devices).
     # lsblk -P (KEY="value" pairs) instead of positional columns: columnar
@@ -1092,6 +1458,26 @@ pick_partition() {
                     score=$((score + 60 - delta))
                 fi
             fi
+        fi
+        uuid=$(blkid -s UUID -o value "$dev" 2>/dev/null || echo "")
+        # The root is what the boot entries open as $LUKS_NAME. A container
+        # they open only under some other name is not: a second partition of
+        # the root's btrfs, say, or a data volume. When no entry uses the name
+        # at all (an install with a mapper name of its own), this says nothing.
+        if [ "$role" = ROOT ] && [ "$fs" = crypto_LUKS ] && [ -n "$uuid" ] \
+           && grep -q " $LUKS_NAME\$" <<<"$HINT_LUKS_NAMES" \
+           && grep -q " $uuid " <<<"$HINT_LUKS_NAMES" \
+           && ! grep -q " $uuid $LUKS_NAME\$" <<<"$HINT_LUKS_NAMES"; then
+            score=$((score - 60))
+        fi
+        # The /boot that an EFI stub loads AND whose entries start the chosen
+        # root. That outweighs label and neighbourhood together: a /boot moved
+        # to a bigger partition is no neighbour, and the old one still is.
+        # Both are required, or another install's /boot could win.
+        if [ "$role" = BOOT ] && [ -n "$uuid" ] && [ -n "$near_uuid" ] \
+           && grep -qxF "$uuid" <<<"$HINT_STUB_BOOTS" \
+           && grep -qxF "$dev $near_uuid" <<<"$HINT_BOOT_ROOTS"; then
+            score=$((score + 120))
         fi
         # Tie-break on size: a 20 GiB rescue install and a 250 GiB daily driver
         # both answer to 'fedora', and it is the big one people mean.
@@ -1258,6 +1644,11 @@ if [ -n "$CLI_ROOT" ] && { [ -z "${LUKS_TARGET_BOOT:-}" ] || [ -z "${LUKS_TARGET
     unset _fs_top _fs_tab _fs_sub _fs_spec _fs_mp _fs_dev
 fi
 
+# Only the ROOT and BOOT menus use the hints: nothing to read when both are set.
+if [ -z "${LUKS_TARGET_ROOT:-}" ] || [ -z "${LUKS_TARGET_BOOT:-}" ]; then
+    scan_boot_hints
+fi
+
 # ROOT also accepts crypto_LUKS so an interrupted/half-configured previous
 # run can be re-selected and resumed (see mode detection below).
 if [ -n "${LUKS_TARGET_ROOT:-}" ]; then
@@ -1394,7 +1785,8 @@ ensure_unmounted() {
     [ "$UNMOUNT_OK" = "yes" ] || fatal "Cannot operate on a mounted device."
     while IFS= read -r mp; do
         [ -n "$mp" ] || continue
-        umount "$mp" || fatal "Could not unmount $mp — close whatever is using it and re-run."
+        # %b: findmnt -r writes a space in a path as \x20.
+        umount "$(printf '%b' "$mp")" || fatal "Could not unmount $mp — close whatever is using it and re-run."
     done <<< "$mps"
     log "  Unmounted $dev."
 }
@@ -1439,6 +1831,7 @@ fi
 #      are idempotent, so they can simply be re-driven against the
 #      unlocked container ("config-only" mode).
 DEPLOY_MODE="encrypt"          # encrypt | resume | config-only
+RESUMED=0                      # 1 once this run has finished an interrupted one
 if [ "$(blkid -s TYPE -o value "$TARGET_ROOT" 2>/dev/null || true)" = "crypto_LUKS" ]; then
     RECOVERY_HINTS=1
     echo ""
@@ -1462,6 +1855,14 @@ if [ "$(blkid -s TYPE -o value "$TARGET_ROOT" 2>/dev/null || true)" = "crypto_LU
         warn "The header carries the 'online-reencrypt' requirement flag:"
         warn "a previous in-place encryption was INTERRUPTED partway through."
         echo ""
+        # Resuming writes to the disk, so a dry run ends here. Up to 4.2.2 it
+        # asked the question below all the same, and a yes ran the real thing.
+        if [ "$DRY_RUN" = "1" ]; then
+            log "[dry-run] A real run would offer to finish the encryption here (cryptsetup"
+            log "[dry-run]   reencrypt --resume-only), and then redo the configuration phase."
+            log "[dry-run] No changes were made to the target."
+            exit 0
+        fi
         echo "  The safe fix is to let cryptsetup finish the encryption"
         echo "  (reencrypt --resume-only) and then redo the configuration"
         echo "  phase. This script can do both now."
@@ -1482,7 +1883,7 @@ if [ "$(blkid -s TYPE -o value "$TARGET_ROOT" 2>/dev/null || true)" = "crypto_LU
         echo "  fine, answer no."
         echo ""
         read -r -p "  Re-run configuration + verification on $TARGET_ROOT? (yes/no): " CONFIG_OK
-        [ "$CONFIG_OK" = "yes" ] || fatal "Aborted — partition is already LUKS."
+        [ "$CONFIG_OK" = "yes" ] || { RECOVERY_HINTS=0; fatal "Aborted — partition is already LUKS."; }
         DEPLOY_MODE="config-only"
     fi
 fi
@@ -1516,18 +1917,100 @@ if [ "$DEPLOY_MODE" = "resume" ]; then
     fi
     log "  Reencryption finished."
     DEPLOY_MODE="config-only"
+    RESUMED=1
 fi
+
+# A stop from here to the typed confirmation has changed nothing on the target,
+# unless this run has just finished an interrupted encryption.
+stop_unchanged() {
+    [ "$RESUMED" = 1 ] || RECOVERY_HINTS=0
+    fatal "$@"
+}
 
 # In config-only mode the raw partition is a LUKS container, so discovery
 # (subvolumes, fstab, UUIDs) must read through the opened mapper device.
 DISCOVERY_DEV="$TARGET_ROOT"
 if [ "$DEPLOY_MODE" = "config-only" ]; then
+    # Pinned partitions skip the menus, and with them the scan.
+    [ "$HINTS_SCANNED" = 1 ] || scan_boot_hints
+    root_name_ok "$*" || stop_unchanged "Stopped before the configuration phase; see above."
     if [ ! -b "/dev/mapper/${LUKS_NAME}" ]; then
         log "Unlocking $TARGET_ROOT (passphrase required)..."
         cryptsetup open "${CRYPT_PASS_ARGS[@]}" "$TARGET_ROOT" "${LUKS_NAME}"
     fi
     DISCOVERY_DEV="/dev/mapper/${LUKS_NAME}"
+    # The kernel mounts a btrfs on several partitions only once it has seen
+    # each of them. udev tells it; where udev is not running, nothing has.
+    btrfs device scan >/dev/null 2>&1 || true
+    pool_all_open "$DISCOVERY_DEV" || stop_unchanged "Part of the root filesystem is not there; see above."
+else
+    pool_ok_to_encrypt || fatal "$TARGET_ROOT is only part of the root filesystem; see above."
 fi
+
+# ─── Room for what the run writes once the root is encrypted ─────────────────
+# To /boot: a 16 MiB backup of the LUKS header, and every boot image again.
+# dracut writes a new image beside the old one before it replaces that, so there
+# has to be room for one image more than there is. To the root: each image is put
+# together in its /var/tmp (57 MiB for one of 49), a run from the RAM rescue
+# leaves a copy of the header there, and the filesystem gets 32 MiB smaller:
+# 120 MiB or so, and btrfs should not be run down to the last one. To the
+# directory of this script: a copy of the header. Up to 4.2.2 only the root was
+# looked at, for 64 MiB, and a /boot that was nearly full came out after the
+# encryption: an encrypted root, and no boot image that could open it.
+ROOT_NEED_MB=256
+STATE_NEED_MB=32
+
+# MiB that can still be written on the filesystem of $1. On ext4 with the part it
+# keeps back for root, which is who runs this; elsewhere what is available (what
+# btrfs calls free has its unused metadata in it). Nothing for a filesystem that
+# has no limit to tell (the RAM rescue's own).
+free_mb() {
+    local total free avail block type
+    read -r total free avail block type <<< "$(stat -f -c '%b %f %a %S %T' "$1" 2>/dev/null || true)"
+    [ "${total:-0}" -gt 0 ] || return 0
+    [[ "$type" == ext* ]] || free=$avail
+    echo $((free * block / 1048576))
+}
+
+# "FREE NEED" in MiB, for the /boot mounted at $1.
+boot_room() {
+    local f size big=0 n=0 free
+    free=$(free_mb "$1")
+    # The run deletes an earlier header backup before it writes the new one.
+    [ ! -f "$1/luks-header-backup.img" ] || free=$((free + 16))
+    for f in "$1"/initramfs-*.img "$1"/initrd.img-*; do
+        [ -f "$f" ] || continue
+        case "${f##*/}" in *rescue*|*fallback*) continue ;; esac    # not built again
+        size=$(stat -c %s "$f")
+        [ "$size" -le "$big" ] || big=$size
+        n=$((n + 1))
+    done
+    # The header, one more image, and what the images grow by: cryptsetup and
+    # its modules are new in them, a few MiB in each.
+    echo "${free:-0} $((16 + (big + 1048575) / 1048576 + 8 + 4 * n))"
+}
+
+# Says what is short, and where to get it.
+room_ok() {
+    local short=0
+    if [ "$BOOT_FREE_MB" -lt "$BOOT_NEED_MB" ]; then
+        short=1
+        warn "/boot ($TARGET_BOOT) has $BOOT_FREE_MB MiB free, and this run needs $BOOT_NEED_MB there: for a"
+        warn "  backup of the LUKS header, and for a new boot image beside the old one."
+        warn "  This takes old kernels off, on the installed system: sudo dnf remove --oldinstallonly"
+    fi
+    if [ "$FS_AVAIL_MB" -lt "$ROOT_NEED_MB" ]; then
+        short=1
+        warn "The root ($TARGET_ROOT) has $FS_AVAIL_MB MiB free, and this run needs $ROOT_NEED_MB there: the"
+        warn "  boot images are put together in its /var/tmp."
+    fi
+    if [ -n "$STATE_FREE_MB" ] && [ "$STATE_FREE_MB" -lt "$STATE_NEED_MB" ]; then
+        short=1
+        warn "$STATE_DIR has $STATE_FREE_MB MiB free, and needs $STATE_NEED_MB:"
+        warn "  a copy of the LUKS header is kept there."
+    fi
+    return "$short"
+}
 
 # ─── Btrfs Subvolume Auto-Discovery ─────────────────────────────────────────
 echo ""
@@ -1562,6 +2045,16 @@ HOME_SUBVOL=$(sed -n 's|^[^#]*[[:space:]]/home[[:space:]]\+btrfs[[:space:]]\+.*s
 [ -n "$HOME_SUBVOL" ] || HOME_SUBVOL="home"
 
 log "  Discovered subvolumes: root='$ROOT_SUBVOL', home='$HOME_SUBVOL'"
+
+if [ "$DEPLOY_MODE" = "config-only" ] && [ "$ROOT_DEVICES" -gt 1 ]; then
+    pool_others "/mnt_temp/${ROOT_SUBVOL}/etc/crypttab"
+    log "  The root filesystem is on $ROOT_DEVICES partitions:"
+    pool_list
+    if [ -n "$POOL_PLAIN" ]; then
+        warn "  NOT encrypted, although files of the root filesystem are on it: $POOL_PLAIN"
+        warn "  How to get it encrypted: docs/FAQ.md, 'My root is on two partitions'."
+    fi
+fi
 
 # Verify the subvolumes actually exist
 [ -d "/mnt_temp/${ROOT_SUBVOL}" ] || fatal "Root subvolume '$ROOT_SUBVOL' directory not found!"
@@ -1842,24 +2335,55 @@ fstab_uuid_for() {
     awk -v mp="$1" '$1 !~ /^#/ && $2 == mp { print $1; exit }' "$TARGET_FSTAB" 2>/dev/null \
         | sed -n 's/^UUID=//p'
 }
+# twins_of DEV UUID: other partitions on the same disk with that filesystem
+# UUID. A /boot copied to a bigger partition with dd leaves two of them, and so
+# does a second install from the same image: the UUIDs are part of the image.
+twins_of() {
+    local disk dev
+    disk=$(lsblk -dno PKNAME "$1" 2>/dev/null | head -1)
+    while IFS= read -r dev; do
+        [ "$(readlink -f "$dev")" != "$(readlink -f "$1")" ] || continue
+        [ "$(lsblk -dno PKNAME "$dev" 2>/dev/null | head -1)" != "$disk" ] || echo "$dev"
+    done < <(blkid -c /dev/null -t "UUID=$2" -o device 2>/dev/null)
+}
 cross_check_part() {
     # $1 = role, $2 = mountpoint, $3 = selected device, $4 = selected device's UUID
-    local want
+    local want there
     want=$(fstab_uuid_for "$2" || true)   # unreadable fstab ⇒ empty ⇒ skip, not die
     if [ -z "$want" ]; then
         warn "  fstab cross-check: target fstab has no UUID= entry for $2 — skipping $1 check."
         return 0
     fi
     if [ "$want" = "$4" ]; then
-        log "  fstab cross-check OK: $2 → $3 (UUID matches target fstab)"
+        there=$(twins_of "$3" "$4" | tr '\n' ' ')
+        if [ -z "$there" ]; then
+            log "  fstab cross-check OK: $2 → $3 (UUID matches target fstab)"
+            return 0
+        fi
+        echo ""
+        err "  Two partitions have the UUID of this install's $2: $3 and ${there% }."
+        err "  GRUB and fstab go by that UUID and may use either, so the new boot files"
+        err "  could end up on the one that is not used."
+        err "  If you copied it: give the one you no longer need another UUID (ext4: sudo"
+        err "  tune2fs -U random <partition>), or remove it."
+        err "  If it is a second install, made from the same image: all its UUIDs are the"
+        err "  same as this one's. See docs/SECOND-INSTALL.md, Step 1."
+        typed_confirm mismatch "  Use $3 anyway? (Type 'mismatch' to override): " \
+            || fatal "Two partitions with the same UUID: settle which one is $2, then re-run."
         return 0
     fi
+    there=$(blkid -U "$want" 2>/dev/null || true)
     echo ""
     err "  fstab cross-check MISMATCH for $1:"
     err "    You selected      : $3 (UUID=$4)"
-    err "    Target fstab wants: UUID=$want for $2"
-    err "  The selected $1 partition likely belongs to a DIFFERENT install on"
-    err "  this machine. Writing boot config there would break BOTH systems."
+    err "    Target fstab wants: UUID=$want for $2 (${there:-no partition here has it})"
+    err "  The selected $1 partition belongs to another install on this machine, or"
+    err "  is an old $2 this install no longer uses. Boot files written there would"
+    err "  leave this system without them, and could break the other one."
+    if [ "$RUN_ME" = asahilocker ]; then
+        err "  This rescue was built for that one. To choose from the menus instead:"
+        err "      $SCRIPT_DIR/luks-deploy.sh"
+    fi
     typed_confirm mismatch "  Use $3 anyway? (Type 'mismatch' to override): " \
         || fatal "Fix the partition selection and re-run."
 }
@@ -1879,7 +2403,7 @@ cross_check_part "EFI"  "/boot/efi" "$TARGET_EFI"  "$EFI_UUID"
 # Prints "<swap>  <why>" for each swap, from the fstab and from any *.swap
 # unit, that the encryption will NOT cover. Prints nothing when every swap is
 # zram, a mapper that crypttab lists, or a file on the root filesystem. Reads
-# only the files it is given, so tests/swap-check-test.sh can drive it.
+# only the files it is given, so tests/deploy-checks-test.sh can drive it.
 swap_plain_entries() {
     local fstab="$1" crypttab="$2" root_uuid="$3" unitdir="${4:-}" spec src mp best len u
     _in_crypttab() { awk -v n="$1" '$1 !~ /^#/ && $1 == n { f = 1 } END { exit !f }' "$crypttab" 2>/dev/null; }
@@ -1968,22 +2492,35 @@ blkid > "$STATE_DIR/blkid.txt" 2>/dev/null || true
 btrfs subvolume list /mnt_temp > "$STATE_DIR/btrfs-subvols.txt" 2>/dev/null || true
 log "  Pre-encryption state saved to: $STATE_DIR/"
 
+# ─── Do /boot and the EFI partition mount? ──────────────────────────────────
+# Step 4 mounts both where the target has them, and by then the root is
+# encrypted. One that does not mount, or a directory that is not there to mount
+# it on, has to show now. Read-only; but the kernel refuses that for a partition
+# a live desktop has mounted for writing already, so then as it is.
+mount_for_a_look() {
+    mount -o ro "$1" "$2" 2>/dev/null || mount "$1" "$2"
+}
+TMP_BOOT="/mnt_temp/${ROOT_SUBVOL}/boot"
+mount_for_a_look "$TARGET_BOOT" "$TMP_BOOT" \
+    || stop_unchanged "BOOT ($TARGET_BOOT) cannot be mounted at the target's /boot; see above."
+mount_for_a_look "$TARGET_EFI" "$TMP_BOOT/efi" \
+    || stop_unchanged "EFI ($TARGET_EFI) cannot be mounted at the target's /boot/efi; see above."
+umount "$TMP_BOOT/efi"
+
 # ─── Check BLS entries for consistency ───────────────────────────────────────
 BLS_ROOT_SUBVOL=""
-if mount -o ro "$TARGET_BOOT" /mnt_temp/"${ROOT_SUBVOL}"/boot 2>/dev/null; then
-    # Intentionally mount boot inside our temp tree to read BLS
-    for bls_entry in /mnt_temp/"${ROOT_SUBVOL}"/boot/loader/entries/*.conf; do
-        [ -f "$bls_entry" ] || continue
-        echo "$bls_entry" | grep -q 'rescue' && continue
-        bls_subvol=$(sed -n 's/.*rootflags=subvol=\([^[:space:]]*\).*/\1/p' "$bls_entry")
-        if [ -n "$bls_subvol" ]; then
-            BLS_ROOT_SUBVOL="$bls_subvol"
-            break
-        fi
-    done
-    cp /mnt_temp/"${ROOT_SUBVOL}"/boot/loader/entries/*.conf "$STATE_DIR/" 2>/dev/null || true
-    umount /mnt_temp/"${ROOT_SUBVOL}"/boot 2>/dev/null || true
-fi
+for bls_entry in "$TMP_BOOT"/loader/entries/*.conf; do
+    [ -f "$bls_entry" ] || continue
+    echo "$bls_entry" | grep -q 'rescue' && continue
+    bls_subvol=$(sed -n 's/.*rootflags=subvol=\([^[:space:]]*\).*/\1/p' "$bls_entry")
+    if [ -n "$bls_subvol" ]; then
+        BLS_ROOT_SUBVOL="$bls_subvol"
+        break
+    fi
+done
+cp "$TMP_BOOT"/loader/entries/*.conf "$STATE_DIR/" 2>/dev/null || true
+read -r BOOT_FREE_MB BOOT_NEED_MB <<< "$(boot_room "$TMP_BOOT")"
+umount "$TMP_BOOT"
 
 if [ -n "$BLS_ROOT_SUBVOL" ] && [ "$BLS_ROOT_SUBVOL" != "$ROOT_SUBVOL" ]; then
     warn "BLS boot entry uses subvol='$BLS_ROOT_SUBVOL'"
@@ -1995,18 +2532,17 @@ if [ -n "$BLS_ROOT_SUBVOL" ] && [ "$BLS_ROOT_SUBVOL" != "$ROOT_SUBVOL" ]; then
     [ "$subvol_override" = "yes" ] || fatal "Fix subvolume inconsistency first."
 fi
 
-# ─── Btrfs Free Space Check ─────────────────────────────────────────────────
-FS_AVAIL_MB=$(df --block-size=1M /mnt_temp | tail -1 | awk '{print $4}')
-log "  Free space: ${FS_AVAIL_MB} MiB"
-# Only the 32M shrink needs headroom; config-only mode never resizes.
-if [ "$DEPLOY_MODE" = "encrypt" ] && [ "$FS_AVAIL_MB" -lt 64 ]; then
-    umount /mnt_temp
-    rmdir /mnt_temp
-    fatal "Less than 64 MiB free. Need at least 64 MiB. Free up space first."
-fi
-
+# ─── Free Space Check ───────────────────────────────────────────────────────
+FS_AVAIL_MB=$(free_mb /mnt_temp); FS_AVAIL_MB=${FS_AVAIL_MB:-0}
+STATE_FREE_MB=$(free_mb "$STATE_DIR")
 umount /mnt_temp
 rmdir /mnt_temp
+log "  Free space: ${FS_AVAIL_MB} MiB on the root, ${BOOT_FREE_MB} MiB on /boot"
+if ! room_ok; then
+    [ "$DEPLOY_MODE" = "config-only" ] || fatal "Not enough room (above). Make some, then start again."
+    warn "  This run encrypts nothing, so it goes on. Should it end in 'No space left on"
+    warn "  device', make room and run it again."
+fi
 
 # ─── Optional Btrfs Integrity Check ─────────────────────────────────────────
 echo ""
@@ -2038,6 +2574,11 @@ fi
 # Done here, just before the point of no return, so the estimates reflect the
 # machine as it will actually be. Skipped when parameters are pinned by env.
 if [ "$DEPLOY_MODE" = "config-only" ]; then
+    # Only the keyslot of a new recovery key is still to be made.
+    if [ -n "${LUKS_PROFILE:-}" ] && [ "$KDF_PINNED_BY_ENV" -eq 0 ]; then
+        apply_kdf_profile "$LUKS_PROFILE" \
+            || fatal "Unknown LUKS_PROFILE '$LUKS_PROFILE' (expected: aggressive, moderate, or fast)"
+    fi
     KDF_PROFILE_NAME="(existing header — unchanged)"
     log "Config-only mode: the KDF is already fixed in the LUKS header; skipping profile menu."
 elif [ "$KDF_PINNED_BY_ENV" -eq 1 ]; then
@@ -2128,7 +2669,8 @@ fi
 
 # Applies to EVERY path that formats a new header — the menu, LUKS_PROFILE, and
 # pinned LUKS_PBKDF_* alike. config-only is exempt: that header already exists
-# and its KDF cannot be changed from here (use luks-tune.sh).
+# and its KDF cannot be changed from here (use luks-tune.sh). A recovery key it
+# enrolls is checked where that is done.
 if [ "$DEPLOY_MODE" != "config-only" ]; then
     kdf_enforce_stock_floor
 fi
@@ -2139,10 +2681,15 @@ echo "╔═══════════════════════�
 echo "║                    PRE-FLIGHT SUMMARY                     ║"
 echo "╠════════════════════════════════════════════════════════════╣"
 echo "  ROOT    : $TARGET_ROOT  (UUID=$BTRFS_UUID, btrfs)"
+while read -r _uuid _name _part; do
+    [ -z "$_uuid" ] || echo "            + $_part  (LUKS, opened as $_name: part of the same btrfs)"
+done <<< "$POOL_LUKS"
+[ -z "$POOL_PLAIN" ] || echo "            + $POOL_PLAIN  (part of the same btrfs, NOT encrypted)"
+unset _uuid _name _part
 echo "  BOOT    : $TARGET_BOOT  (UUID=$BOOT_UUID)"
 echo "  EFI     : $TARGET_EFI   (UUID=$EFI_UUID)"
 echo "  Subvols : root=$ROOT_SUBVOL, home=$HOME_SUBVOL"
-echo "  Free    : ${FS_AVAIL_MB} MiB"
+echo "  Free    : ${FS_AVAIL_MB} MiB, and ${BOOT_FREE_MB} MiB on /boot"
 echo "  Arch    : $(uname -m)"
 echo "  Crypto  : cryptsetup $CRYPTSETUP_VER"
 if [ "$DEPLOY_MODE" = "config-only" ]; then
@@ -2203,7 +2750,7 @@ if [ "$DRY_RUN" = "1" ]; then
         echo "     boot post-encryption-setup.sh puts the tokens back, unless it is run"
         echo "     with --keep-splash-off)"
     fi
-    echo "  7. in chroot: rebuild ALL initramfs images, update ALL BLS entries (grubby),"
+    echo "  7. in chroot: rebuild ALL initramfs images, update ALL BLS entries,"
     echo "     regenerate /boot/grub2/grub.cfg (never the ESP stub); then label"
     echo "     everything written with the target's SELinux policy (setfiles)"
     echo "  8. run the verification gate; refuse the reboot message on any error"
@@ -2259,7 +2806,20 @@ else
     fi
 
     if [ "$SKIP_SHRINK" != "1" ]; then
-        btrfs filesystem resize -32M /mnt_temp
+        # By its number: without one btrfs resizes device 1, and a root that was
+        # moved here (btrfs device add, then device remove) has another.
+        if ! btrfs filesystem resize "$(btrfs_super "$TARGET_ROOT" dev_item.devid):-32M" /mnt_temp; then
+            # The kernel has put the old size back, and nothing else was touched.
+            RECOVERY_HINTS=0
+            err "  btrfs cannot give up the last 32 MiB of $TARGET_ROOT; its own message is above."
+            err "  'No space left on device' means: the whole partition is handed out, and there"
+            err "  is no room to move the last chunk (up to 1 GiB) out of the way. Boot the"
+            err "  install as usual, delete what you can spare (what an old snapshot still holds"
+            err "  is not free yet), and pack the rest together:"
+            err "      sudo btrfs balance start -dusage=50 /"
+            err "  Then start again."
+            fatal "The root filesystem could not be made smaller. Nothing was encrypted."
+        fi
         sync
     fi
     # Verify the resize took effect
@@ -2480,7 +3040,7 @@ log "[4/8] Resizing btrfs to fill LUKS container and mounting..."
 # Resize btrfs to reclaim any space
 mkdir -p /mnt_temp
 mount "/dev/mapper/${LUKS_NAME}" /mnt_temp
-btrfs filesystem resize max /mnt_temp 2>/dev/null || true
+btrfs filesystem resize "$(btrfs_super "/dev/mapper/${LUKS_NAME}" dev_item.devid):max" /mnt_temp 2>/dev/null || true
 umount /mnt_temp
 rmdir /mnt_temp
 log "  Btrfs resize max complete."
@@ -2548,9 +3108,9 @@ for tool in dracut grub2-mkconfig; do
     fi
 done
 if chroot /mnt command -v grubby &>/dev/null; then
-    log "    grubby: found (for BLS entries)"
+    log "    grubby: found"
 else
-    warn "    grubby: NOT FOUND — BLS entries must be updated manually!"
+    log "    grubby: not there; the boot entries are edited without it"
 fi
 
 # ═══════════════════════════════════════════════════════════════════════════════
@@ -2602,7 +3162,11 @@ if [ -z "$RK_CHOICE" ]; then
 fi
 case "$RK_CHOICE" in
     [Nn]|[Nn][Oo])
-        warn "  Skipping recovery key (passphrase will be the only way in)."
+        if [ "${SLOTS_IN_USE:-0}" -gt 1 ]; then
+            log "  No new recovery key: the $SLOTS_IN_USE keyslots stay as they are."
+        else
+            warn "  Skipping recovery key (passphrase will be the only way in)."
+        fi
         ;;
     *)
         RK_FILE="$STATE_DIR/recovery-key.txt"
@@ -2617,10 +3181,14 @@ case "$RK_CHOICE" in
             printf '%s' "$RECOVERY_KEY" > "$RK_FILE"
             harden_path 0600 "$RK_FILE"
             # The slot gets the CURRENT LUKS_PBKDF_* parameters. In config-only
-            # mode these are the aggressive defaults (or env), not necessarily
+            # mode these are this Mac's defaults (or env), not necessarily
             # what the header's other slots use — cryptographically irrelevant
             # for a random 256-bit key, but say so rather than surprise a
             # later luksDump audit.
+            if [ "$DEPLOY_MODE" = "config-only" ] && [ "$KDF_PINNED_BY_ENV" -eq 0 ]; then
+                KDF_PROFILE_NAME="${LUKS_PROFILE:-$KDF_DEFAULT_PROFILE}"
+                kdf_enforce_stock_floor
+            fi
             log "  Enrolling recovery key (enter the volume passphrase when asked)..."
             log "  Recovery keyslot KDF: argon2id $((LUKS_PBKDF_MEMORY / 1024)) MiB x ${LUKS_PBKDF_ITER} (current profile — other slots may differ)"
             # --hash sha512: a new keyslot gets its own AF hash, and without an
@@ -2650,6 +3218,14 @@ unlock the disk.
 RK_EOF
                 harden_path 0600 "$STATE_DIR/recovery-key-README.txt"
                 log "  Recovery key enrolled. Saved to: $RK_FILE"
+                if [ -n "$POOL_LUKS" ]; then
+                    warn "  It opens $TARGET_ROOT, and the root filesystem needs its other"
+                    warn "  partition as well. Enroll the same key there, or it is no way back:"
+                    while read -r _uuid _name _part; do
+                        [ -z "$_uuid" ] || warn "      ${SUDO}cryptsetup luksAddKey --hash sha512 $_part $RK_FILE"
+                    done <<< "$POOL_LUKS"
+                    unset _uuid _name _part
+                fi
             else
                 rm -f "$RK_FILE"
                 warn "  Recovery key enrollment FAILED (wrong passphrase?) — continuing without it."
@@ -2672,10 +3248,16 @@ harden_path 0400 /mnt/boot/luks-header-backup.img
 # the destination at 0666 & ~umask -- 0644 by default -- so the header would sit
 # world-readable for the length of the copy and stay that way if the chmod that
 # follows is a no-op. install sets the mode as it creates the file.
-install -m 0400 /mnt/boot/luks-header-backup.img "$STATE_DIR/luks-header-backup.img"
-harden_path 0400 "$STATE_DIR/luks-header-backup.img"
 log "  Header backup: /boot/luks-header-backup.img"
-log "  Header backup: $STATE_DIR/luks-header-backup.img (copy next to this script)"
+# This one is a second copy: no reason to stop halfway through if it fails.
+if install -m 0400 /mnt/boot/luks-header-backup.img "$STATE_DIR/luks-header-backup.img"; then
+    harden_path 0400 "$STATE_DIR/luks-header-backup.img"
+    log "  Header backup: $STATE_DIR/luks-header-backup.img (copy next to this script)"
+else
+    rm -f "$STATE_DIR/luks-header-backup.img"
+    warn "  No copy of it in $STATE_DIR/ (above). Copy the one in /boot off this"
+    warn "  Mac once it has booted."
+fi
 
 # ═══════════════════════════════════════════════════════════════════════════════
 # STEP 6: Update System Configuration
@@ -2698,8 +3280,12 @@ echo "  --- /etc/crypttab ---"
 cat /mnt/etc/crypttab
 
 # ─── 6b: fstab ───────────────────────────────────────────────────────────────
-cp /mnt/etc/fstab /mnt/etc/fstab.pre-luks
-log "  fstab backed up to fstab.pre-luks"
+# The first run's copy is the original; running the configuration again must
+# not replace it with an fstab that is already converted. Same for the two below.
+if [ ! -e /mnt/etc/fstab.pre-luks ]; then
+    cp /mnt/etc/fstab /mnt/etc/fstab.pre-luks
+    log "  fstab backed up to fstab.pre-luks"
+fi
 
 if grep -q "UUID=$BTRFS_UUID" /mnt/etc/fstab; then
     sed -i "s|UUID=$BTRFS_UUID|/dev/mapper/$LUKS_NAME|g" /mnt/etc/fstab
@@ -2727,7 +3313,7 @@ cat /mnt/etc/fstab
 log "  Updating /etc/default/grub..."
 mkdir -p /mnt/etc/default
 if [ -f /mnt/etc/default/grub ]; then
-    cp /mnt/etc/default/grub /mnt/etc/default/grub.pre-luks
+    [ -e /mnt/etc/default/grub.pre-luks ] || cp /mnt/etc/default/grub /mnt/etc/default/grub.pre-luks
 else
     warn "  /etc/default/grub does not exist — creating it."
     : > /mnt/etc/default/grub
@@ -2750,6 +3336,11 @@ fi
 # command substitution — under `set -o pipefail` a missing line made grep
 # return 1, which aborted stage 6 with no message at all.  See issue #2.)
 LUKS_BOOT_ARGS="rd.luks.uuid=$LUKS_UUID rd.luks.name=${LUKS_UUID}=$LUKS_NAME"
+# The root filesystem's other containers have to be open too, or it does not mount.
+while read -r _uuid _name _part; do
+    [ -z "$_uuid" ] || LUKS_BOOT_ARGS+=" rd.luks.uuid=$_uuid rd.luks.name=$_uuid=$_name"
+done <<< "$POOL_LUKS"
+unset _uuid _name _part
 
 # Rewrite every definition of $1 to the literal value $2.  awk via ENVIRON so
 # the value is never re-interpreted (a stray & or | would corrupt a sed RHS).
@@ -2769,11 +3360,6 @@ GRUB_CMDLINE_VARS_FOUND=0
 for gvar in GRUB_CMDLINE_LINUX GRUB_CMDLINE_LINUX_DEFAULT; do
     grep -qE "^[[:space:]]*${gvar}=" /mnt/etc/default/grub || continue
     GRUB_CMDLINE_VARS_FOUND=1
-    if grep -E "^[[:space:]]*${gvar}=" /mnt/etc/default/grub \
-         | grep -q "rd.luks.uuid=$LUKS_UUID"; then
-        log "    $gvar already carries rd.luks.uuid — keeping."
-        continue
-    fi
     # Last definition wins in shell, so that is the one whose value we keep.
     CURRENT_CMDLINE=$(sed -n -E "s|^[[:space:]]*${gvar}=(.*)\$|\1|p" \
         /mnt/etc/default/grub | tail -n1)
@@ -2781,7 +3367,12 @@ for gvar in GRUB_CMDLINE_LINUX GRUB_CMDLINE_LINUX_DEFAULT; do
         \"*\") CURRENT_CMDLINE=${CURRENT_CMDLINE#\"}; CURRENT_CMDLINE=${CURRENT_CMDLINE%\"} ;;
         \'*\') CURRENT_CMDLINE=${CURRENT_CMDLINE#\'}; CURRENT_CMDLINE=${CURRENT_CMDLINE%\'} ;;
     esac
-    grub_cmdline_set "$gvar" "$LUKS_BOOT_ARGS${CURRENT_CMDLINE:+ $CURRENT_CMDLINE}" \
+    NEW_CMDLINE=$(merge_luks_args "$CURRENT_CMDLINE")
+    if [ "$NEW_CMDLINE" = "$CURRENT_CMDLINE" ]; then
+        log "    $gvar already carries the unlock arguments — keeping."
+        continue
+    fi
+    grub_cmdline_set "$gvar" "$NEW_CMDLINE" \
         || fatal "  Could not rewrite $gvar in /etc/default/grub."
     log "    Added $LUKS_BOOT_ARGS to $gvar"
 done
@@ -2802,10 +3393,11 @@ cat /mnt/etc/default/grub
 # ─── 6d: /etc/kernel/cmdline (BLS source of truth for kernel-install) ────────
 log "  Updating /etc/kernel/cmdline..."
 if [ -f /mnt/etc/kernel/cmdline ]; then
-    cp /mnt/etc/kernel/cmdline /mnt/etc/kernel/cmdline.pre-luks
-    KERN_CMDLINE=$(cat /mnt/etc/kernel/cmdline | tr '\n' ' ' | sed 's/[[:space:]]*$//')
-    if ! echo "$KERN_CMDLINE" | grep -q "rd.luks.uuid=$LUKS_UUID"; then
-        echo "$KERN_CMDLINE $LUKS_BOOT_ARGS" > /mnt/etc/kernel/cmdline
+    [ -e /mnt/etc/kernel/cmdline.pre-luks ] || cp /mnt/etc/kernel/cmdline /mnt/etc/kernel/cmdline.pre-luks
+    KERN_CMDLINE=$(tr '\n' ' ' < /mnt/etc/kernel/cmdline | sed 's/[[:space:]]*$//')
+    NEW_CMDLINE=$(merge_luks_args "$KERN_CMDLINE")
+    if [ "$NEW_CMDLINE" != "$KERN_CMDLINE" ]; then
+        printf '%s\n' "$NEW_CMDLINE" > /mnt/etc/kernel/cmdline
         log "    Added LUKS params to /etc/kernel/cmdline"
     fi
 else
@@ -2845,14 +3437,13 @@ log "    Created /etc/dracut.conf.d/99-luks.conf (crypt+dm+btrfs modules, dm-cry
 echo ""
 log "[7/8] Rebuilding initramfs, BLS entries, and GRUB config..."
 
-# Pass required variables into the chroot via a sourced env file
-cat > /mnt/tmp/.luks-deploy-env <<EOF
-LUKS_UUID="$LUKS_UUID"
-LUKS_NAME="$LUKS_NAME"
-BTRFS_UUID="$BTRFS_UUID"
-LUKS_BOOT_ARGS="$LUKS_BOOT_ARGS"
-LUKS_KEEP_SPLASH="${LUKS_KEEP_SPLASH:-0}"
-EOF
+# Pass what the chroot needs, variables and functions, in a sourced env file.
+# declare -p quotes whatever a mapper name may contain.
+{
+    declare -p LUKS_UUID LUKS_NAME BTRFS_UUID LUKS_BOOT_ARGS
+    echo "LUKS_KEEP_SPLASH=\"${LUKS_KEEP_SPLASH:-0}\""
+    declare -f luks_words luks_word_ours merge_luks_args bls_merge_luks_args missing_luks_args grub_mkconfig
+} > /mnt/tmp/.luks-deploy-env
 
 CHROOT_RC=0
 chroot /mnt /bin/bash <<'CHROOT_SCRIPT' || CHROOT_RC=$?
@@ -2997,72 +3588,27 @@ else
     echo "[CHROOT] Found $INITRD_FOUND non-rescue initramfs image(s)."
 fi
 
-# ── 7c: Update BLS boot entries with grubby ────────────────────────────────
+# ── 7c: The unlock arguments on every BLS boot entry ───────────────────────
+# Written straight into the entries, not with `grubby --args`, which takes other
+# containers' rd.luks arguments off them: see merge_luks_args() in the script.
 echo ""
-echo "[CHROOT] Updating BLS boot entries..."
-if command -v grubby &>/dev/null; then
-    echo "[CHROOT] Using grubby to add: $LUKS_BOOT_ARGS"
-
-    if grubby --update-kernel=ALL --args="$LUKS_BOOT_ARGS" 2>&1; then
-        echo "[CHROOT] grubby: updated ALL kernel entries."
-    else
-        echo "[CHROOT] WARN: grubby --update-kernel=ALL failed. Trying individually..."
-        for entry in /boot/loader/entries/*.conf; do
-            [ -f "$entry" ] || continue
-            kpath=$(grep "^linux " "$entry" | awk '{print $2}')
-            [ -n "$kpath" ] || continue
-            grubby --update-kernel="$kpath" --args="$LUKS_BOOT_ARGS" 2>&1 || true
-        done
-    fi
-
-    # Verify BLS entries
-    echo "[CHROOT] Verifying BLS entries..."
-    BLS_ERRORS=0
-    for entry in /boot/loader/entries/*.conf; do
-        [ -f "$entry" ] || continue
-        ename=$(basename "$entry")
-        if grep -q "rd.luks.uuid=$LUKS_UUID" "$entry"; then
-            echo "[CHROOT]   OK: $ename"
-        else
-            echo "[CHROOT]   FAIL: $ename — missing rd.luks.uuid!"
-            echo "[CHROOT]   Attempting manual fix..."
-            # Auto-repair: directly append to options line
-            if grep -q "^options " "$entry"; then
-                sed -i "s|^options |options $LUKS_BOOT_ARGS |" "$entry"
-                if grep -q "rd.luks.uuid=$LUKS_UUID" "$entry"; then
-                    echo "[CHROOT]   Auto-repair: SUCCESS"
-                else
-                    echo "[CHROOT]   Auto-repair: FAILED"
-                    BLS_ERRORS=$((BLS_ERRORS + 1))
-                fi
-            else
-                echo "[CHROOT]   No 'options' line found in BLS entry!"
-                BLS_ERRORS=$((BLS_ERRORS + 1))
-            fi
-        fi
-    done
-    if [ "$BLS_ERRORS" -gt 0 ]; then
-        ERRORS=$((ERRORS + BLS_ERRORS))
-    fi
-else
-    echo "[CHROOT] WARN: grubby not found!"
-    echo "[CHROOT] Attempting direct BLS entry modification..."
-    PATCHED=0
-    for entry in /boot/loader/entries/*.conf; do
-        [ -f "$entry" ] || continue
-        if ! grep -q "rd.luks.uuid=$LUKS_UUID" "$entry"; then
-            if grep -q "^options " "$entry"; then
-                sed -i "s|^options |options $LUKS_BOOT_ARGS |" "$entry"
-                PATCHED=$((PATCHED + 1))
-            fi
-        fi
-    done
-    echo "[CHROOT] Patched $PATCHED BLS entries directly."
-    if [ "$PATCHED" -eq 0 ]; then
-        echo "[CHROOT] FAIL: No BLS entries were updated!"
+echo "[CHROOT] Updating BLS boot entries with: $LUKS_BOOT_ARGS"
+for entry in /boot/loader/entries/*.conf; do
+    [ -f "$entry" ] || continue
+    ename=$(basename "$entry")
+    if ! bls_merge_luks_args "$entry"; then
+        echo "[CHROOT]   FAIL: $ename — no 'options' line, or the entry cannot be written!"
         ERRORS=$((ERRORS + 1))
+        continue
     fi
-fi
+    missing=$(missing_luks_args "$(grep '^options' "$entry")" | tr '\n' ' ')
+    if [ -n "$missing" ]; then
+        echo "[CHROOT]   FAIL: $ename — still without $missing"
+        ERRORS=$((ERRORS + 1))
+    else
+        echo "[CHROOT]   OK: $ename"
+    fi
+done
 
 # ── 7b½: Kernel-module presence checks (dm-crypt hard, keyboard soft) ─────
 # A missing dm-crypt.ko in an initramfs is an unopenable root at boot.
@@ -3185,7 +3731,7 @@ if [ -n "$grub_tool" ]; then
         [ -f "$grub_cfg" ] || continue
         GRUB_CFG_FOUND=true
         echo "[CHROOT] $grub_tool -o $grub_cfg"
-        if $grub_tool -o "$grub_cfg" 2>&1; then
+        if grub_mkconfig "$grub_tool" "$grub_cfg"; then
             GRUB_REBUILT=true
         else
             echo "[CHROOT] WARN: $grub_tool exited non-zero on $grub_cfg."
@@ -3196,8 +3742,8 @@ if [ -n "$grub_tool" ]; then
         # No existing real config — create one at the tool's native location
         # (still never on the ESP).
         case "$grub_tool" in
-            grub2-mkconfig) $grub_tool -o /boot/grub2/grub.cfg 2>&1 && GRUB_REBUILT=true ;;
-            grub-mkconfig)  $grub_tool -o /boot/grub/grub.cfg  2>&1 && GRUB_REBUILT=true ;;
+            grub2-mkconfig) grub_mkconfig "$grub_tool" /boot/grub2/grub.cfg && GRUB_REBUILT=true ;;
+            grub-mkconfig)  grub_mkconfig "$grub_tool" /boot/grub/grub.cfg  && GRUB_REBUILT=true ;;
         esac
     fi
 fi
@@ -3219,8 +3765,7 @@ for esp_cfg in /boot/efi/EFI/*/grub.cfg; do
     if grep -q '### BEGIN /etc/grub.d' "$esp_cfg"; then
         echo "[CHROOT] WARN: $esp_cfg is a FULL generated config, not the Fedora stub."
         echo "[CHROOT]       Something previously ran grub2-mkconfig against the ESP."
-        echo "[CHROOT]       Restore the stub after first boot — see boot-guards/README.md"
-        echo "[CHROOT]       (restore-esp-grub-stub.sh / esp-grub-stub-rebaseline)."
+        echo "[CHROOT]       Put the stub back: docs/RECOVERY.md, 'the ESP stub was overwritten'."
     fi
 done
 
@@ -3307,32 +3852,30 @@ else
     # means something interfered.
     warn "  V3 WARN: GRUB_ENABLE_CRYPTODISK=y missing (not fatal: /boot is unencrypted)"
 fi
-if grep -q "rd.luks.uuid=$LUKS_UUID" /mnt/etc/default/grub; then
-    log "  V3 OK: rd.luks.uuid in GRUB_CMDLINE_LINUX"
-else
-    err "  V3 FAIL: rd.luks.uuid not in GRUB_CMDLINE_LINUX!"
-    ERRORS=$((ERRORS + 1))
-fi
-if grep -q "rd.luks.name=${LUKS_UUID}=$LUKS_NAME" /mnt/etc/default/grub; then
-    log "  V3 OK: rd.luks.name in GRUB_CMDLINE_LINUX"
-else
-    err "  V3 FAIL: rd.luks.name not in GRUB_CMDLINE_LINUX!"
-    ERRORS=$((ERRORS + 1))
+# Every word of $LUKS_BOOT_ARGS on a command line, and no other container's
+# rd.luks argument gone from it since the run began (the copies in $STATE_DIR).
+# 0 when both hold; otherwise says what is wrong and counts it.
+#   check_luks_args <check> <what> <the text now> [<the text before>]
+check_luks_args() {
+    local bad=0 words
+    words=$(missing_luks_args "$3" | tr '\n' ' ')
+    if [ -n "$words" ]; then err "  $1 FAIL: $2 is missing $words"; bad=1; fi
+    words=$(lost_luks_args "${4:-}" "$3" | tr '\n' ' ')
+    if [ -n "$words" ]; then err "  $1 FAIL: $2 has lost $words"; bad=1; fi
+    ERRORS=$((ERRORS + bad))
+    return "$bad"
+}
+if check_luks_args V3 "GRUB_CMDLINE_LINUX in /etc/default/grub" \
+       "$(grep '^[[:space:]]*GRUB_CMDLINE_LINUX' /mnt/etc/default/grub || true)" \
+       "$(grep '^[[:space:]]*GRUB_CMDLINE_LINUX' "$STATE_DIR/grub-defaults" 2>/dev/null || true)"; then
+    log "  V3 OK: rd.luks.uuid and rd.luks.name in GRUB_CMDLINE_LINUX"
 fi
 
 # ─── V4: /etc/kernel/cmdline ─────────────────────────────────────────────────
 if [ -f /mnt/etc/kernel/cmdline ]; then
-    if grep -q "rd.luks.uuid=$LUKS_UUID" /mnt/etc/kernel/cmdline; then
-        log "  V4 OK: /etc/kernel/cmdline has rd.luks.uuid"
-    else
-        err "  V4 FAIL: /etc/kernel/cmdline missing rd.luks.uuid!"
-        ERRORS=$((ERRORS + 1))
-    fi
-    if grep -q "rd.luks.name=${LUKS_UUID}=$LUKS_NAME" /mnt/etc/kernel/cmdline; then
-        log "  V4 OK: /etc/kernel/cmdline has rd.luks.name"
-    else
-        err "  V4 FAIL: /etc/kernel/cmdline missing rd.luks.name!"
-        ERRORS=$((ERRORS + 1))
+    if check_luks_args V4 /etc/kernel/cmdline "$(cat /mnt/etc/kernel/cmdline)" \
+           "$(cat "$STATE_DIR/kernel-cmdline" 2>/dev/null || true)"; then
+        log "  V4 OK: /etc/kernel/cmdline has rd.luks.uuid and rd.luks.name"
     fi
 else
     err "  V4 FAIL: /etc/kernel/cmdline does not exist!"
@@ -3345,15 +3888,14 @@ BLS_OK=0
 for entry in /mnt/boot/loader/entries/*.conf; do
     [ -f "$entry" ] || continue
     BLS_TOTAL=$((BLS_TOTAL + 1))
-    if grep -q "rd.luks.uuid=$LUKS_UUID" "$entry"; then
+    if check_luks_args V5 "$(basename "$entry")" "$(grep '^options' "$entry" || true)" \
+           "$(grep '^options' "$STATE_DIR/$(basename "$entry")" 2>/dev/null || true)"; then
         BLS_OK=$((BLS_OK + 1))
-    else
-        err "  V5 FAIL: $(basename "$entry") missing rd.luks.uuid!"
-        ERRORS=$((ERRORS + 1))
     fi
 done
 if [ "$BLS_TOTAL" -gt 0 ]; then
-    log "  V5 OK: $BLS_OK/$BLS_TOTAL BLS entries have rd.luks.uuid"
+    [ "$BLS_OK" -lt "$BLS_TOTAL" ] \
+        || log "  V5 OK: $BLS_OK/$BLS_TOTAL BLS entries have rd.luks.uuid and rd.luks.name"
 else
     warn "  V5 SKIP: No BLS entries found (may not use BLS)"
 fi
@@ -3369,7 +3911,7 @@ for esp_cfg in /mnt/boot/efi/EFI/*/grub.cfg; do
     [ -f "$esp_cfg" ] || continue
     if grep -q '### BEGIN /etc/grub.d' "$esp_cfg"; then
         warn "  V6 WARN: ${esp_cfg#/mnt} is a FULL generated config, not the chainload stub."
-        warn "           Restore the stub after first boot (boot-guards/restore-esp-grub-stub.sh)."
+        warn "           Put the stub back: docs/RECOVERY.md, 'the ESP stub was overwritten'."
     fi
 done
 if [ -n "$GRUB_CFG" ]; then
@@ -3377,10 +3919,8 @@ if [ -n "$GRUB_CFG" ]; then
     # On BLS systems, grub.cfg just has blscfg command; LUKS params are in BLS entries
     if grep -q "blscfg" "$GRUB_CFG"; then
         log "  V6 OK: GRUB config uses BLS (blscfg) — LUKS params come from BLS entries"
-    elif grep -q "rd.luks.uuid=$LUKS_UUID" "$GRUB_CFG"; then
-        log "  V6 OK: GRUB config contains rd.luks.uuid"
-    else
-        warn "  V6 WARN: GRUB config has neither blscfg nor rd.luks.uuid"
+    elif check_luks_args V6 "${GRUB_CFG#/mnt} (which does not use the BLS entries)" "$(cat "$GRUB_CFG")"; then
+        log "  V6 OK: GRUB config contains rd.luks.uuid and rd.luks.name"
     fi
 else
     err "  V6 FAIL: No grub.cfg found!"
@@ -3468,7 +4008,7 @@ echo "Summary of changes:"
 echo "  crypttab    : $LUKS_NAME UUID=$LUKS_UUID none luks,discard"
 echo "  fstab       : /dev/mapper/$LUKS_NAME (was UUID=$BTRFS_UUID)"
 echo "  grub default: GRUB_ENABLE_CRYPTODISK=y + rd.luks.uuid + rd.luks.name"
-echo "  kernel cmd  : rd.luks.uuid=$LUKS_UUID rd.luks.name=${LUKS_UUID}=$LUKS_NAME"
+echo "  kernel cmd  : $LUKS_BOOT_ARGS"
 echo "  LUKS sector : ${LUKS_SECTOR_SIZE} bytes"
 echo "  BLS entries : ALL updated with LUKS parameters"
 echo "  initramfs   : ALL kernels rebuilt with crypt+dm+btrfs modules"
@@ -3558,6 +4098,12 @@ elif [ "$KEEP_WHY" = "sibling" ]; then
     echo "  encrypted install before removing this one. See docs/SECOND-INSTALL.md."
     echo ""
 fi
+if [ -n "$POOL_PLAIN" ]; then
+    warn "Part of the root filesystem is NOT encrypted: $POOL_PLAIN"
+    warn "  Files are on it in plain text. How to change that: docs/FAQ.md, 'My root is"
+    warn "  on two partitions'."
+    echo ""
+fi
 echo "╔════════════════════════════════════════════════════════════╗"
 echo "║  You can now reboot. You will be prompted for your        ║"
 echo "║  LUKS passphrase at boot.                                 ║"
@@ -3566,8 +4112,16 @@ echo "║  NOTE: The password prompt may appear behind boot text.   ║"
 echo "║  If the system appears hung, just type your passphrase.   ║"
 echo "╠════════════════════════════════════════════════════════════╣"
 echo "║  If the system fails to boot:                             ║"
-echo "║  1. Boot from live USB                                    ║"
+case "$KEEP_WHY" in
+    ram)     BACK_IN="Pick the RAM rescue in GRUB's menu again" ;;
+    sibling) BACK_IN="Boot this install again (hold the power button)" ;;
+    *)       BACK_IN="Boot from the live USB again" ;;
+esac
+printf '║  1. %-54s║\n' "$BACK_IN"
 echo "║  2. cryptsetup open $TARGET_ROOT ${LUKS_NAME}"
+while read -r _uuid _name _part; do
+    [ -z "$_uuid" ] || echo "║     cryptsetup open $_part $_name"
+done <<< "$POOL_LUKS"
 echo "║  3. mount -o subvol=$ROOT_SUBVOL /dev/mapper/${LUKS_NAME} /mnt"
 echo "║  4. Mount /boot, bind-mount /dev /proc /sys /run          ║"
 echo "║  5. chroot /mnt and fix configuration                     ║"

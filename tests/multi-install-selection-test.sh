@@ -47,18 +47,24 @@
 #      quietly offered back as a target
 #   5. a menu that cannot be answered, because stdin has closed, stops with
 #      an error instead of going round its loop for ever
+#   6. boot files that exist for only one of two installs do not pull the
+#      other install's defaults over
+#   7. on a disk with a second btrfs pool member and a /boot moved to a new
+#      partition numbered above the root, the root and the /boot the EFI stub
+#      loads are the defaults, not the pool member and the old /boot; an
+#      install with a mapper name of its own gets no wrong hint
 #
 # No real disk is touched; the image is sparse, so the 230 GiB layout costs a
 # few MiB. Safe to run in CI.
 #
 # Run as root:  sudo bash tests/multi-install-selection-test.sh
 # Requires: util-linux (losetup, lsblk, blkid, blockdev), gdisk, dosfstools,
-#           e2fsprogs, btrfs-progs.
+#           e2fsprogs, btrfs-progs, cryptsetup.
 # ============================================================================
 set -euo pipefail
 
 [ "$(id -u)" -eq 0 ] || { echo "run as root"; exit 1; }
-for c in losetup sgdisk partprobe lsblk blkid blockdev mkfs.vfat mkfs.ext4 mkfs.btrfs; do
+for c in losetup sgdisk partprobe lsblk blkid blockdev mkfs.vfat mkfs.ext4 mkfs.btrfs cryptsetup; do
     command -v "$c" >/dev/null || { echo "missing tool: $c"; exit 1; }
 done
 
@@ -67,14 +73,15 @@ SRC="$(cd "$(dirname "$0")/.." && pwd)/bin/luks-deploy.sh"
 
 WORK=$(mktemp -d "${TMPDIR:-/tmp}/luks-multi-install-test.XXXXXX")
 IMG="$WORK/disk.img"
-LOOP=""
+LOOP=""; LOOP1=""; LOOP2=""
 PASS=0; FAIL=0
 pass() { echo "  PASS: $*"; PASS=$((PASS+1)); }
 fail() { echo "  FAIL: $*"; FAIL=$((FAIL+1)); }
 
 cleanup() {
     set +e
-    [ -n "$LOOP" ] && losetup -d "$LOOP" 2>/dev/null
+    mountpoint -q "$WORK/mnt" && umount "$WORK/mnt"
+    for l in "$LOOP1" "$LOOP2"; do [ -n "$l" ] && losetup -d "$l" 2>/dev/null; done
     rm -rf "$WORK"
 }
 trap cleanup EXIT
@@ -94,7 +101,7 @@ stage() { echo "  .. $*" >&2; }
 
 # ─── The disk: main install on p1..p3, rescue install on p4..p6 ─────────────
 truncate -s 230G "$IMG"                    # sparse — costs almost nothing
-LOOP=$(losetup --show -fP "$IMG")
+LOOP=$(losetup --show -fP "$IMG"); LOOP1="$LOOP"
 sgdisk -n1:0:+32M  -c1:"EFI - FEDORA" -t1:EF00 \
        -n2:0:+64M  -c2:"boot"         -t2:8300 \
        -n3:0:+200G -c3:"root"         -t3:8300 \
@@ -118,12 +125,16 @@ udevadm settle
 RED='' GREEN='' YELLOW='' CYAN='' BOLD='' NC=''
 log() { :; }; warn() { :; }; err() { echo "[ERROR] $*" >&2; }
 fatal() { err "$@"; exit 1; }
+# The mapper name the root gets, and the hints: none read yet.
+# shellcheck disable=SC2034
+LUKS_NAME=fedora_crypt HINT_LUKS_NAMES="" HINT_BOOT_ROOTS="" HINT_STUB_BOOTS=""
 
 # pick_partition() skips loop devices by design — a live USB's own loopback
 # mounts are never targets. The simulated disk IS a loop device, so that one
 # line is dropped here; everything else is the shipped code, verbatim.
 eval "$(sed -n '/^partition_number() {/,/^}$/p' "$SRC")"
 eval "$(sed -n '/^pick_no_input() {/,/^}$/p' "$SRC")"
+eval "$(sed -n '/^scan_boot_hints() {/,/^}$/p' "$SRC" | grep -v 'grep -q "\^loop" && continue')"
 eval "$(sed -n '/^pick_partition() {/,/^}$/p' "$SRC" | grep -v 'grep -q "\^loop" && continue')"
 
 # ...and keep the host's own disks out of the menus, so the assertions below
@@ -276,6 +287,79 @@ else
     else
         fail "closed stdin: exit $NI_RC, message: $(tail -1 "$WORK/noinput.err")"
     fi
+fi
+
+# ─── Boot files, for the hints ───────────────────────────────────────────────
+mkdir -p "$WORK/mnt"
+uuid_of() { blkid -s UUID -o value "$1"; }
+write_bls() {     # write_bls <boot partition> <kernel options>
+    mount "$1" "$WORK/mnt"; mkdir -p "$WORK/mnt/loader/entries"
+    printf 'title test\noptions %s\n' "$2" > "$WORK/mnt/loader/entries/test.conf"
+    umount "$WORK/mnt"
+}
+write_stub() {    # write_stub <EFI partition> <uuid of the /boot it loads>
+    mount "$1" "$WORK/mnt"; mkdir -p "$WORK/mnt/EFI/fedora"
+    # shellcheck disable=SC2016
+    printf 'search --no-floppy --root-dev-only --fs-uuid --set=dev %s\nset prefix=($dev)/grub2\nexport $prefix\nconfigfile $prefix/grub.cfg\n' \
+        "$2" > "$WORK/mnt/EFI/fedora/grub.cfg"
+    umount "$WORK/mnt"
+}
+# shellcheck disable=SC2034  # read by the sourced functions
+rescan() { HINT_LUKS_NAMES=""; HINT_BOOT_ROOTS=""; HINT_STUB_BOOTS=""; stage scan; scan_boot_hints; }
+want() {          # want <what> <expected> <got>
+    if [ "$3" = "$2" ]; then pass "$1 ($3)"; else fail "$1: got '$3', wanted $2"; fi
+}
+
+echo ""
+echo "=== 6. only the rescue install has readable boot files ==="
+RUNNING_DEVS=(); set_env live sdz
+write_bls  "${LOOP}p5" "root=UUID=$(uuid_of "${LOOP}p6") ro rootflags=subvol=root"
+write_stub "${LOOP}p4" "$(uuid_of "${LOOP}p5")"
+rescan
+want "the main root's BOOT default stays its own" "${LOOP}p2" "$(pick "BOOT ext4 boot ${LOOP}p3")"
+want "the rescue root's BOOT default is its own"  "${LOOP}p5" "$(pick "BOOT ext4 boot ${LOOP}p6")"
+
+echo ""
+echo "=== 7. a two-container btrfs pool, and /boot moved above the root ==="
+# The numbers of a real Mac: p3 is the pool's second member, p5 EFI, p6 the old
+# /boot, p7 the root, p9 the new /boot, lying between p3 and p4.
+truncate -s 1000G "$WORK/disk2.img"
+LOOP2=$(losetup --show -fP "$WORK/disk2.img"); LOOP="$LOOP2"
+sgdisk -n3:0:+464G -c3:"POOL-MEMBER" -t3:8309 -n9:0:+128M -t9:8300 \
+       -n5:0:+64M -t5:EF00 -n6:0:+64M -t6:8300 -n7:0:+456G -t7:8300 "$LOOP" >/dev/null
+partprobe "$LOOP"; udevadm settle
+for n in 3 7; do
+    printf x | cryptsetup luksFormat -q --type luks2 --pbkdf pbkdf2 \
+        --pbkdf-force-iterations 1000 --key-file - "${LOOP}p$n"
+done
+mkfs.vfat -n "EFI - FEDOR" "${LOOP}p5" >/dev/null
+mkfs.ext4 -qF -L BOOT "${LOOP}p6"
+mkfs.ext4 -qF "${LOOP}p9"                  # no label: the hints alone must do
+udevadm settle
+U3=$(uuid_of "${LOOP}p3"); U7=$(uuid_of "${LOOP}p7")
+OPTS="root=UUID=00000000-0000-4000-8000-000000000001 ro rd.luks.uuid=$U7 rd.luks.name=$U7=fedora_crypt rd.luks.uuid=$U3 rd.luks.name=$U3=data_crypt"
+write_bls "${LOOP}p6" "$OPTS"; write_bls "${LOOP}p9" "$OPTS"
+
+write_stub "${LOOP}p5" "$(uuid_of "${LOOP}p9")"; rescan
+want "ROOT defaults to the root, not the pool member" "${LOOP}p7" "$(pick "$ROOT_ARGS")"
+want "BOOT defaults to the /boot the stub loads, not the old neighbour" "${LOOP}p9" "$(pick "BOOT ext4 boot ${LOOP}p7")"
+want "EFI still defaults to the neighbour" "${LOOP}p5" "$(pick "EFI vfat efi|fedor ${LOOP}p7")"
+write_stub "${LOOP}p5" "$(uuid_of "${LOOP}p6")"; rescan
+want "with the stub still on the old /boot, that is the default" "${LOOP}p6" "$(pick "BOOT ext4 boot ${LOOP}p7")"
+# The root under a name of its own (LUKS_MAPPER_NAME): no entry says
+# fedora_crypt, so the names say nothing, and must not push the root down.
+# With that name given, they count again.
+write_bls "${LOOP}p6" "${OPTS//fedora_crypt/cryptroot}"; write_bls "${LOOP}p9" "${OPTS//fedora_crypt/cryptroot}"; rescan
+want "a mapper name of its own: the names say nothing, size decides" "${LOOP}p3" "$(pick "$ROOT_ARGS")"
+# shellcheck disable=SC2034
+LUKS_NAME=cryptroot
+want "the same with LUKS_MAPPER_NAME=cryptroot: the root again" "${LOOP}p7" "$(pick "$ROOT_ARGS")"
+SUM1=$(sha256sum "${LOOP}p5" "${LOOP}p6" "${LOOP}p9"); rescan
+SUM2=$(sha256sum "${LOOP}p5" "${LOOP}p6" "${LOOP}p9")
+if [ "$SUM1" = "$SUM2" ] && ! grep -q "^$LOOP" /proc/mounts; then
+    pass "the scan changed no byte of the boot partitions and left nothing mounted"
+else
+    fail "the scan wrote to a boot partition or left one mounted"
 fi
 
 echo ""

@@ -68,6 +68,7 @@ HELP=(
   "extras/boot-tripwire/install.sh|--uninstall"
   "extras/boot-tripwire/asahilocker-boot-tripwire|verify DIR"
   "boot-guards/bin/uboot-efivar.py|prune-stale"
+  "boot-guards/bin/esp-grub-stub-rebaseline|NEW-STUB"
 )
 
 echo "== 1. --help: exit 0, usage printed, nothing written =="
@@ -103,7 +104,14 @@ else
         if [ "$rc" -ne 0 ] && grep -qi 'sudo' <<< "$out"; then pass "$s status without root asks for sudo"
         else fail "$s status without root (exit $rc): $out"; fi
     done
-    for s in bin/post-encryption-setup.sh bin/save-luks-recovery-bundle.sh boot-guards/install.sh extras/install.sh extras/kbd-backlight/install.sh extras/boot-tripwire/install.sh; do
+    # Only here: as root, a script that got this wrong would do what it says.
+    for s in "bin/ram-rescue.sh arm" "bin/ram-rescue.sh remove"; do
+        # shellcheck disable=SC2086  # a script and its command
+        out=$("$WORK"/$s --help 2>&1 </dev/null); rc=$?
+        if [ "$rc" -eq 0 ] && grep -qF 'build [--arm]' <<< "$out"; then pass "$s --help prints the usage (up to 4.2.2 it did it)"
+        else fail "$s --help (exit $rc): $out"; fi
+    done
+    for s in bin/post-encryption-setup.sh bin/save-luks-recovery-bundle.sh boot-guards/install.sh boot-guards/bin/esp-grub-stub-rebaseline extras/install.sh extras/kbd-backlight/install.sh extras/boot-tripwire/install.sh; do
         out=$("$WORK/$s" 2>&1 </dev/null); rc=$?
         if [ "$rc" -ne 0 ] && grep -qi 'root' <<< "$out"; then pass "$s without root asks for root"
         else fail "$s without root (exit $rc): $out"; fi

@@ -43,6 +43,9 @@
 #   5. umount refuses a mountpoint luks-mount.sh did not mount
 #   6. the same for an ENCRYPTED root: unlocked for the mount, locked again by
 #      umount  (needs python3, to type the passphrase on a pty)
+#   7. a root that is one of two partitions of its btrfs, the other in a locked
+#      container: list says so, mount stops with the command that opens the
+#      other one and leaves nothing behind, and once it is open mount works
 #
 # Run as root:  sudo bash tests/luks-mount-test.sh
 # Requires: util-linux, gdisk, dosfstools, e2fsprogs, btrfs-progs, cryptsetup.
@@ -71,6 +74,7 @@ cleanup() {
     umount "$WORK/m" 2>/dev/null
     cryptsetup close "$MAPTMP" 2>/dev/null
     [ -n "$LOOP" ] && cryptsetup close "am-$(basename "$LOOP")p3" 2>/dev/null
+    [ -n "$LOOP" ] && cryptsetup close "am-$(basename "$LOOP")p4" 2>/dev/null
     [ -n "$LOOP" ] && losetup -d "$LOOP" 2>/dev/null
     rm -rf "$WORK"
 }
@@ -103,7 +107,8 @@ build_install() {
         inner="${LOOP}p3"
     fi
     mkfs.btrfs -q -f "$inner"
-    mount "$inner" "$WORK/m"
+    # -t: without it mount asks udev, which may still say what was there before.
+    mount -t btrfs "$inner" "$WORK/m"
     btrfs -q subvolume create "$WORK/m/root"
     btrfs -q subvolume create "$WORK/m/home"
     mkdir -p "$WORK/m/root/etc" "$WORK/m/root/boot" "$WORK/m/root/home"
@@ -115,8 +120,11 @@ build_install() {
     # /boot/efi's mountpoint is a directory on the /boot filesystem, as on a real install
     mount "${LOOP}p2" "$WORK/m"; mkdir -p "$WORK/m/efi"; umount "$WORK/m"
     [ "$kind" = luks ] && cryptsetup close "$MAPTMP"
-    udevadm settle 2>/dev/null || true
+    probed
 }
+# list reads what udev recorded. Have it look again now, and wait for that: a
+# plain settle can return before udev has noticed that anything was written.
+probed() { udevadm trigger --settle "${LOOP}"p? 2>/dev/null || udevadm settle 2>/dev/null || true; }
 mounted_from() { findmnt -rno SOURCE "$1" 2>/dev/null | sed 's/\[.*//'; }
 leftovers() { # nothing mounted under t, no am- mapper, no record
     [ "$(findmnt -R "$WORK/t" 2>/dev/null | wc -l)" -eq 0 ] \
@@ -124,9 +132,10 @@ leftovers() { # nothing mounted under t, no am- mapper, no record
         && ! compgen -G "/run/asahilocker-mount/*$(basename "$WORK")*" >/dev/null
 }
 
-truncate -s 900M "$WORK/disk.img"
+truncate -s 1300M "$WORK/disk.img"
 LOOP=$(losetup --show -fP "$WORK/disk.img")
-sgdisk -n1:0:+64M -t1:EF00 -c1:"EFI - FEDORA" -n2:0:+128M -t2:8300 -c2:boot -n3:0:0 -t3:8300 -c3:root "$LOOP" >/dev/null
+sgdisk -n1:0:+64M -t1:EF00 -c1:"EFI - FEDORA" -n2:0:+128M -t2:8300 -c2:boot -n3:0:+700M -t3:8300 -c3:root \
+       -n4:0:0 -t4:8300 -c4:more "$LOOP" >/dev/null
 partprobe "$LOOP"; udevadm settle 2>/dev/null || true
 mkdir -p "$WORK/m" "$WORK/t"
 cd "$WORK" || exit 1
@@ -204,6 +213,32 @@ PYEOF
 else
     echo "  SKIP: python3 not available to type the passphrase on a pty"
 fi
+
+echo "== 4. a root on two partitions, one of them locked =="
+umount -R "$WORK/t" 2>/dev/null
+build_install plain
+printf '%s' "$PASSPHRASE" > "$WORK/pass"
+cryptsetup luksFormat --type luks2 --pbkdf pbkdf2 --pbkdf-force-iterations 1000 \
+    --key-file "$WORK/pass" --batch-mode "${LOOP}p4"
+OTHER="am-$(basename "$LOOP")p4"
+cryptsetup open --key-file "$WORK/pass" "${LOOP}p4" "$OTHER"
+mount -t btrfs "${LOOP}p3" "$WORK/m"; btrfs device add -f "/dev/mapper/$OTHER" "$WORK/m" >/dev/null; umount "$WORK/m"
+cryptsetup close "$OTHER"; probed
+OUT=$("$LM" list 2>&1)
+if grep -q "${LOOP}p3 .*one of 2 partitions of the same btrfs" <<< "$OUT"; then pass "list: ${LOOP}p3 is one of 2 partitions of the same btrfs"
+else fail "list did not say so: $OUT"; fi
+OUT=$("$LM" mount "${LOOP}p3" "$WORK/t" 2>&1); RC=$?
+if [ "$RC" -ne 0 ] && grep -qF "sudo cryptsetup open ${LOOP}p4 $OTHER" <<< "$OUT"; then pass "mount stops, and names the command that opens the other one"
+else fail "mount with a locked member (exit $RC): $OUT"; fi
+if leftovers; then pass "  ... with nothing mounted and nothing on record"; else fail "the stopped mount left something behind"; fi
+cryptsetup open --key-file "$WORK/pass" "${LOOP}p4" "$OTHER"
+OUT=$("$LM" mount "${LOOP}p3" "$WORK/t" 2>&1); RC=$?
+if [ "$RC" -eq 0 ] && grep -q home-sentinel "$WORK/t/home/file" 2>/dev/null; then pass "with the other one open, it mounts"
+else fail "mount with both open (exit $RC): $OUT"; fi
+OUT=$("$LM" umount "$WORK/t" 2>&1); RC=$?
+if [ "$RC" -eq 0 ] && leftovers && [ -b "/dev/mapper/$OTHER" ]; then pass "umount: nothing left behind, and the container it did not open stays open"
+else fail "umount of the two-partition root (exit $RC): $OUT"; fi
+cryptsetup close "$OTHER"
 
 echo ""
 echo "==================================================="
