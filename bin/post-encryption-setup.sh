@@ -182,7 +182,11 @@ else
             err "could not create subvolume: $sv"; FAILS=$((FAILS+1)); continue
         fi
         "$CHMOD" 0750 "$sv" 2>/dev/null; "$CHOWN" root:root "$sv" 2>/dev/null
-        "$RESTORECON" -RF "$sv" 2>/dev/null || true
+        # The directory itself only, never -R: on a re-run .snapshots holds
+        # every snapper snapshot, each a read-only copy of the whole volume,
+        # and a recursive relabel walked all of them, failing on each file,
+        # for over an hour. A subvolume just created is empty anyway.
+        "$RESTORECON" -F "$sv" 2>/dev/null || true
     done
     if [ -f /etc/sysconfig/snapper ]; then
         "$GREP" -q "SNAPPER_CONFIGS=\"$SNAPPER_CONFIGS\"" /etc/sysconfig/snapper \
@@ -408,6 +412,14 @@ echo "  --- is root actually LUKS-encrypted? ---"
 # that *some* crypt device exists somewhere on the box.
 ROOT_SRC=$(/usr/bin/findmnt -no SOURCE / 2>/dev/null | "$SED" 's/\[.*//')
 ROOT_MAPPER=${ROOT_SRC#/dev/mapper/}
+# findmnt can name the root by its kernel name (/dev/dm-0) instead; the mapper
+# name is in sysfs. Without this an encrypted root was reported unencrypted.
+case "$ROOT_SRC" in
+    /dev/dm-*)
+        DM_NAME=$(/usr/bin/cat "/sys/class/block/${ROOT_SRC#/dev/}/dm/name" 2>/dev/null)
+        [ -n "$DM_NAME" ] && ROOT_MAPPER=$DM_NAME && ROOT_SRC=/dev/mapper/$DM_NAME ;;
+    *) ;;
+esac
 if [ "$ROOT_MAPPER" != "$ROOT_SRC" ] \
    && /usr/bin/cryptsetup status "$ROOT_MAPPER" 2>/dev/null | "$GREP" -q 'LUKS'; then
     ok "root is on a LUKS mapper: $ROOT_SRC"
