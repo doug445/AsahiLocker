@@ -10,13 +10,17 @@ Documentation=man:systemd.path(5)
 # Measured on Fedora Asahi Remix 45, enforcing. A watch on the directory is
 # allowed, and it reports every file in it that is written and closed. The
 # service then compares the stub's hash, so a write to another file in the
-# directory (a GRUB or shim update) costs one hash and changes nothing.
+# directory (a GRUB or shim update) changes nothing.
 # PathChanged, not PathModified: it fires once the writer CLOSES the file.
 # PathModified would fire on the first write() of a rewrite, and restoring the
 # stub under a writer that is still writing leaves a mix of both files.
 # boot-guards/install.sh points this at the stub it found, through a drop-in.
 PathChanged=/boot/efi/EFI/fedora
+# Never give up, however many writes there are (see the service's own limit).
+TriggerLimitIntervalSec=0
 Unit=esp-grub-stub-guard.service
 
 [Install]
-WantedBy=paths.target
+# The second one is the boot in which offline updates are installed. It never
+# gets as far as paths.target.
+WantedBy=paths.target system-update.target

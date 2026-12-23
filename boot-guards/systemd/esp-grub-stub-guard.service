@@ -1,14 +1,22 @@
 [Unit]
 Description=Restore the ESP grub.cfg stub if it was overwritten
 Documentation=man:systemd.path(5)
-ConditionPathExists=/boot/efi/EFI/fedora/grub.cfg
+# The directory: a stub that was deleted is put back too.
+ConditionPathIsDirectory=/boot/efi/EFI/fedora
 RequiresMountsFor=/boot/efi
+# Every write gets an answer. Under systemd's default limit, five of them in
+# ten seconds stopped this service and with it the path unit that starts it,
+# and until the next boot nothing watched the stub.
+StartLimitIntervalSec=0
 
 [Service]
 # Started by esp-grub-stub-guard.path whenever the stub is written, and once
 # at boot for anything written while this system was not running.
 Type=oneshot
 ExecStart=/usr/local/sbin/restore-esp-grub-stub.sh
+# A reboot right after the write stops this while it works. The signal goes to
+# the script alone, which finishes what it is doing and looks once more.
+KillMode=mixed
 
 [Install]
 WantedBy=multi-user.target

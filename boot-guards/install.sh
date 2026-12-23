@@ -36,7 +36,8 @@
 #      it with a full config that has no idea how to cryptomount an encrypted
 #      root. Baseline is generated FROM YOUR OWN CURRENT STUB at install time.
 #      A systemd path unit restores the stub the moment a write to it is
-#      closed, and the service checks it once more at every boot. (Up to
+#      closed, and the service checks it once more at every boot. A stub that
+#      was changed to follow a new /boot is kept and recorded instead. (Up to
 #      3.1.0 this was a timer that looked every 60 seconds; installing over
 #      such a release replaces the timer.)
 #   2. clean-stale-efi-entries — deletes EFI boot entries whose GPT partition is
@@ -52,7 +53,7 @@
 set -uo pipefail
 
 CP=/usr/bin/cp; RM=/usr/bin/rm; MKDIR=/usr/bin/mkdir; CHMOD=/usr/bin/chmod
-SYSTEMCTL=/usr/bin/systemctl; WC=/usr/bin/wc; SHA=/usr/bin/sha512sum; AWK=/usr/bin/awk
+SYSTEMCTL=/usr/bin/systemctl
 
 G='\033[0;32m'; Y='\033[1;33m'; RED='\033[0;31m'; B='\033[1m'; N='\033[0m'
 ok(){   echo -e "  ${G}[ok]${N} $*"; }
@@ -90,7 +91,6 @@ esp_grub_cfg() {
 }
 ESP=${ESP_GRUB_CFG:-$(esp_grub_cfg)}
 REF=/root/grub-esp-stub.cfg.known-good
-HASHFILE=/root/grub-esp-stub.sha512
 
 # ─── Uninstall ──────────────────────────────────────────────────────────────
 if [ "${1:-}" = "--uninstall" ]; then
@@ -120,26 +120,26 @@ for s in restore-esp-grub-stub.sh clean-stale-efi-entries.sh esp-grub-stub-rebas
 done
 
 # ─── 2. Baseline the ESP stub FROM THIS MACHINE ─────────────────────────────
-# The stub embeds this box's own /boot filesystem UUID, so it is generated here
-# rather than shipped. Refuse to baseline a full generated config.
+# The stub embeds this box's own /boot filesystem UUID, so it is recorded here
+# rather than shipped. The tool refuses a full generated config, and a stub for
+# a filesystem this Mac does not have; what it says on a re-run about a change
+# the guard has undone is worth reading too.
+SKIP_STUB=1; RC=0
 if [ -f "$ESP" ]; then
-    lines=$("$WC" -l < "$ESP")
-    if [ "$lines" -gt 40 ]; then
-        err "$ESP is $lines lines — that is a FULL grub.cfg, not the chainload stub."
-        err "Your ESP stub has ALREADY been overwritten. Fix it before baselining:"
-        err "  restore the 4-line stub (see docs/RECOVERY.md), then re-run this installer."
-        err "Skipping esp-grub-stub-guard; continuing with the EFI-entry cleaner."
-        SKIP_STUB=1
-    else
-        "$CP" -a "$ESP" "$REF"; "$CHMOD" 0400 "$REF"
-        "$SHA" "$ESP" | "$AWK" '{print $1}' > "$HASHFILE"; "$CHMOD" 0400 "$HASHFILE"
-        ok "baselined ESP stub ($lines lines) -> $REF"
-        ok "sha512: $(cat "$HASHFILE")"
+    if ESP_GRUB_CFG="$ESP" "$SBIN/esp-grub-stub-rebaseline" 2>&1 | /usr/bin/sed 's/^/       /'; then
+        ok "baselined ESP stub -> $REF"
         SKIP_STUB=0
+    elif /usr/bin/cmp -s "$ESP" "$REF"; then
+        warn "the stub is the one recorded before, and stays that; read what is said about it above"
+        SKIP_STUB=0
+    else
+        err "The stub in the ESP is not one to keep (above): this Mac may not boot. Put a"
+        err "  good one there (docs/RECOVERY.md, 'the ESP stub was overwritten'), then re-run"
+        err "  this installer. Skipping esp-grub-stub-guard; continuing with the EFI-entry cleaner."
+        RC=1
     fi
 else
     warn "$ESP not found — skipping esp-grub-stub-guard (not a Fedora EFI layout?)"
-    SKIP_STUB=1
 fi
 
 # ─── 3. Units ───────────────────────────────────────────────────────────────
@@ -164,7 +164,7 @@ if [ "$SKIP_STUB" -eq 0 ]; then
     # restores the very file that was baselined here rather than looking for
     # it again at run time.
     "$MKDIR" -p "$UNITS/esp-grub-stub-guard.service.d" "$UNITS/esp-grub-stub-guard.path.d"
-    printf '[Unit]\nConditionPathExists=\nConditionPathExists=%s\n\n[Service]\nEnvironment="ESP_GRUB_CFG=%s"\n' "$ESP" "$ESP" \
+    printf '[Unit]\nConditionPathIsDirectory=\nConditionPathIsDirectory=%s\n\n[Service]\nEnvironment="ESP_GRUB_CFG=%s"\n' "${ESP%/*}" "$ESP" \
         > "$UNITS/esp-grub-stub-guard.service.d/esp-path.conf"
     printf '[Path]\nPathChanged=\nPathChanged=%s\n' "${ESP%/*}" \
         > "$UNITS/esp-grub-stub-guard.path.d/esp-path.conf"
@@ -194,5 +194,7 @@ echo "    systemctl status clean-stale-efi-entries.service"
 echo "    systemctl status esp-grub-stub-guard.path"
 echo "    journalctl -t esp-grub-stub-guard -t clean-stale-efi"
 echo
-echo "If you ever change the ESP stub on purpose, re-baseline it:"
-echo "    sudo $SBIN/esp-grub-stub-rebaseline"
+echo "If you ever change the ESP stub on purpose, give the new one to this, as a file:"
+echo "    sudo $SBIN/esp-grub-stub-rebaseline NEW-STUB"
+[ "$RC" -eq 0 ] || err "The stub guard is NOT installed; see above."
+exit "$RC"

@@ -24,12 +24,20 @@
 # OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 # SOFTWARE.
 #
-# esp-grub-stub-rebaseline — record the CURRENT ESP grub.cfg as the known-good stub.
+# esp-grub-stub-rebaseline — choose the stub the guard keeps.
 #
-# Run this when you have deliberately changed the ESP stub and want the guard to
-# accept the new content (e.g. after reinstalling GRUB, or after changing which
-# filesystem holds /boot). It refuses to baseline an obviously-wrong file: a real
-# Asahi stub is a handful of lines, not a full generated grub.cfg.
+#   sudo esp-grub-stub-rebaseline NEW-STUB   put this file in place and record it
+#   sudo esp-grub-stub-rebaseline            record the stub that is in place
+#
+# When you change the ESP stub on purpose, give the new one to this as a file.
+# Editing the stub in place works only if it loads grub.cfg from this system's
+# /boot: the guard then records it by itself. Any other edit it undoes within a
+# second, before this could record it. Up to 4.2.2 this then recorded the old
+# stub again and called it done.
+#
+# It refuses what would not boot: a file that is no stub (a real one is a
+# handful of lines, not a full generated grub.cfg), and a stub for a filesystem
+# that is not on this Mac. --force takes it all the same.
 set -eu
 
 # The ESP's vendor directory is whichever holds this arch's GRUB or shim — on
@@ -47,24 +55,98 @@ esp_grub_cfg() {
 ESP=${ESP_GRUB_CFG:-$(esp_grub_cfg)}
 REF=${ESP_GRUB_REF:-/root/grub-esp-stub.cfg.known-good}
 HASHFILE=${ESP_GRUB_HASH:-/root/grub-esp-stub.sha512}
-FORCE=${1:-}
+BOOT=${ESP_GRUB_BOOT:-/boot}
 
+FORCE=0; NEW=""
+for a in "$@"; do
+    case "$a" in
+        --force) FORCE=1 ;;
+        -h|--help)
+            sed -n '/^# esp-grub-stub-rebaseline —/,/^# that is not on this Mac/p' "$0" | sed 's/^# \{0,1\}//'
+            exit 0 ;;
+        -*) echo "unknown option: $a (accepted: NEW-STUB, --force, --help)" >&2; exit 2 ;;
+        *)  [ -z "$NEW" ] || { echo "one file at a time: $NEW, $a" >&2; exit 2; }
+            NEW=$a ;;
+    esac
+done
 [ "$(id -u)" -eq 0 ] || { echo "run as root" >&2; exit 1; }
-[ -f "$ESP" ] || { echo "ESP grub.cfg missing: $ESP" >&2; exit 1; }
+[ -d "${ESP%/*}" ] || { echo "no directory ${ESP%/*}: is the EFI partition mounted?" >&2; exit 1; }
+SRC=${NEW:-$ESP}
+[ -f "$SRC" ] || { echo "no such file: $SRC" >&2; exit 1; }
 
-lines=$(wc -l < "$ESP")
-if [ "$lines" -gt 40 ] && [ "$FORCE" != "--force" ]; then
-    echo "REFUSING: $ESP is $lines lines — that looks like a FULL generated grub.cfg," >&2
-    echo "not the small chainload stub. Baselining it would pin the broken state." >&2
-    echo "If you are certain, re-run with --force." >&2
+# The UUID of the filesystem a stub loads GRUB's configuration from. Nothing
+# when the file is not a stub: a full grub.cfg, half a file, no file.
+# (restore-esp-grub-stub.sh has the same function.)
+stub_target() {
+    [ -f "$1" ] && [ "$(wc -l < "$1")" -le 40 ] && grep -q '^[[:space:]]*configfile' "$1" || return 0
+    sed -n '/^[[:space:]]*search.*fs-uuid/{p;q;}' "$1" \
+        | grep -oE '[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}' | head -n 1 | tr 'A-F' 'a-f'
+}
+# What is wrong with a stub. Nothing if it is fine.
+problem() {
+    _l=$(wc -l < "$1"); _u=$(stub_target "$1")
+    if [ "$_l" -gt 40 ]; then
+        echo "it is $_l lines long: a FULL generated grub.cfg, not the small stub"
+    elif [ -z "$_u" ]; then
+        echo "it is not a stub: that has a 'search ... --fs-uuid' line and a 'configfile' line"
+    elif ! blkid -U "$_u" >/dev/null 2>&1; then
+        echo "it loads GRUB's configuration from $_u, and no filesystem on this Mac has that UUID"
+    fi
+}
+
+# The guard holds the same lock while it works, a second or two at most.
+exec 9> /run/esp-grub-stub-guard.lock
+flock -w 60 9 || { echo "the guard is still busy with the stub: try again in a minute" >&2; exit 1; }
+
+why=$(problem "$SRC")
+if [ -n "$why" ] && [ "$FORCE" -eq 0 ]; then
+    echo "REFUSING: $SRC" >&2
+    echo "  $why." >&2
+    echo "Recording it would pin a stub that does not boot this Mac." >&2
+    if [ "$SRC" != "$REF" ] && [ -f "$REF" ] && [ -z "$(problem "$REF")" ]; then
+        echo "The one recorded before is fine. To put it back:" >&2
+        echo "    sudo $0 $REF" >&2
+    fi
+    echo "If you are certain, run it again with --force." >&2
     exit 1
 fi
 
-cp -a "$ESP" "$REF"
-chmod 0400 "$REF"
-sha512sum "$ESP" | awk '{print $1}' > "$HASHFILE"
-chmod 0400 "$HASHFILE"
+if [ -z "$NEW" ] && [ -f "$REF" ] && [ -f "$HASHFILE" ] && cmp -s "$ESP" "$REF" \
+   && [ "$(awk '{print $1; exit}' "$HASHFILE")" = "$(sha512sum "$REF" | awk '{print $1}')" ]; then
+    echo "$ESP is the recorded stub already."
+    # An edit the guard has undone since: the likeliest reason to be here.
+    # shellcheck disable=SC2012 # by time; the names are the guard's own
+    undone=$(ls -1t "$ESP".broken.* 2>/dev/null | while read -r f; do
+        if [ "$f" -nt "$HASHFILE" ] && [ -z "$(problem "$f")" ]; then echo "$f"; break; fi
+    done)
+    if [ -n "$undone" ]; then
+        echo "But the guard has undone a change to it. What it took out is a stub for" >&2
+        echo "$(blkid -U "$(stub_target "$undone")") (UUID $(stub_target "$undone")). If you made that change on" >&2
+        echo "purpose, this puts it back and records it:" >&2
+        echo "    sudo $0 $undone" >&2
+        exit 1
+    fi
+    exit 0
+fi
+
+# The reference first: from here on the guard would restore the new one.
+if [ -f "$REF" ]; then cp "$REF" "$REF.prev"; fi
+cp "$SRC" "$REF.new"
+sha512sum "$REF.new" | awk '{print $1}' > "$HASHFILE.new"
+chmod 0400 "$REF.new" "$HASHFILE.new"
+mv -f "$REF.new" "$REF"; mv -f "$HASHFILE.new" "$HASHFILE"
+if [ -n "$NEW" ]; then
+    cp "$REF" "$ESP.new"; sync "$ESP.new"; mv -f "$ESP.new" "$ESP"
+fi
 sync
-echo "Baselined $ESP ($lines lines)"
+cmp -s "$ESP" "$REF" || { echo "FAILED: $ESP is not what was recorded. Look at both before you reboot." >&2; exit 1; }
+
+target=$(stub_target "$REF")
+echo "Recorded: $ESP ($(wc -l < "$REF") lines)"
+echo "  loads GRUB's configuration from: ${target:-(no UUID found)} $(blkid -U "${target:-none}" 2>/dev/null || true)"
 echo "  reference: $REF"
 echo "  sha512:    $(cat "$HASHFILE")"
+if [ -n "$target" ] && [ "$target" != "$(findmnt -no UUID -T "$BOOT" 2>/dev/null)" ]; then
+    echo "NOTE: that is not the filesystem mounted at $BOOT now. Kernel updates go to $BOOT," >&2
+    echo "and GRUB will read the other one." >&2
+fi
