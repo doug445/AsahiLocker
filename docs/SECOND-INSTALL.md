@@ -60,7 +60,11 @@ At the prompts:
 
 - **Resize the macOS container** down by 20 GB. (The installer offers to do
   this; do not resize the Fedora container.)
-- Choose **Fedora Asahi Remix … Minimal** into that free space.
+- Choose **Fedora Asahi Remix … Minimal** into that free space. If your real
+  install was itself made from that Minimal image, choose **Server** instead:
+  the filesystem UUIDs are part of the image, so two installs from the same one
+  have the same UUIDs. GRUB finds `/boot` by UUID and takes the first it sees,
+  for both installs. (`luks-deploy.sh` stops when it finds two alike.)
 - Name it something unmistakable — `AsahiRecovery` — so you can tell the two
   installs apart later, both in the boot picker and in the partition menus.
 

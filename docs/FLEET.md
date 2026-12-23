@@ -45,15 +45,20 @@ Every box should have unique disk UUIDs. Here is where each one comes from:
 imaging one box onto another.** Fresh install gives unique btrfs and partition
 UUIDs automatically; `luks-deploy.sh` then layers a unique LUKS UUID on top.
 
-If you genuinely must clone an image, re-stamp the target **before its first
-boot**:
+If you genuinely must clone an install onto another Mac's partitions, give the
+copies UUIDs of their own **before the first boot**:
 
 ```bash
-btrfstune -u /dev/<part>      # new btrfs UUID (filesystem must be unmounted)
-sgdisk -G    /dev/<disk>      # randomise the GPT disk GUID and all partition GUIDs
-# then fix /etc/fstab, /boot/loader/entries/*.conf and the EFI entries to match
-# the new UUIDs BEFORE booting it
+btrfstune -u /dev/<root>          # new btrfs UUID (filesystem must be unmounted)
+tune2fs -U random /dev/<boot>     # and a new one for /boot
+# then put the new UUIDs into /etc/fstab, /boot/loader/entries/*.conf and the
+# stub on the EFI partition (EFI/fedora/grub.cfg) BEFORE booting it
 ```
+
+> **Leave the partition GUIDs of a Mac's internal disk alone**: no `sgdisk -G`.
+> m1n1 finds the EFI partition by its GUID, which the Asahi installer wrote into
+> the boot stub (`/proc/device-tree/chosen/asahi,efi-system-partition` shows it).
+> With a new GUID that install does not start any more.
 
 Verify before encrypting: `blkid` on the target must not match any other live
 box, and the btrfs UUID must differ from the backup source machine.
@@ -66,6 +71,10 @@ box, and the btrfs UUID must differ from the backup source machine.
 - [ ] Backups current **and independently verified** — actually browse or restore
       from one.
 - [ ] Target root is the intended btrfs partition — confirm with `lsblk -f`.
+- [ ] The root is on **one** partition: `sudo btrfs filesystem show /` prints one
+      `devid` line ([if not](FAQ.md#my-root-is-on-two-partitions)).
+- [ ] 1 GiB free on the root, and room for one more boot image on `/boot` (150 MiB
+      is plenty). Where there is too little, the script stops before it encrypts.
 - [ ] Target btrfs UUID is **unique** versus the backup source box (clone check).
 - [ ] `/boot` (ext4) and EFI (vfat) present and unencrypted.
 - [ ] **No second USB required.** The header always goes to

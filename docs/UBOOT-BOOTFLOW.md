@@ -98,8 +98,7 @@ unreadable `ubootefi.var` still boots — the ESP's `EFI/BOOT/BOOTAA64.EFI`
 - This is separate from GRUB. U-Boot is the UEFI firmware layer; once bootflow
   hands off to shim/GRUB, use GRUB's own menu and editor. Fedora Asahi normally
   drives GRUB from BLS entries in `/boot/loader/entries/` — which is why
-  `luks-deploy.sh` updates those with `grubby` rather than relying on
-  `grub2-mkconfig` alone.
+  `luks-deploy.sh` edits those, rather than relying on `grub2-mkconfig` alone.
 - `bootflow boot` on a failed/partial entry returns to the `=>` prompt with an
   error rather than hanging — re-scan with `-ale` to see the reason.
 

@@ -172,6 +172,102 @@ Name the partition by `PARTUUID` (`lsblk -o NAME,PARTUUID`), never `UUID=` or
 filesystem UUID with it. Nothing survives a reboot, so there is no hibernation,
 which Asahi does not offer anyway.
 
+## My root is on two partitions
+
+A btrfs filesystem can span several partitions: `btrfs device add` is how an
+install grows into space that was freed elsewhere on the disk. Yours does if
+this prints more than one `devid` line:
+
+```bash
+sudo btrfs filesystem show /
+```
+
+AsahiLocker encrypts one partition. Part of your files would stay readable on
+the other, so `luks-deploy.sh` and `ram-rescue.sh` stop there and name both.
+(Up to 4.2.2 the deploy did not look, and could leave such a filesystem
+unmountable.) The way is to take the other partition out, encrypt the root, and
+put the partition back, encrypted. Below, the other one is `/dev/nvme0n1p8`.
+Have a backup you have restored from.
+
+**1. Take it out**, on the running system. Its data moves to the root's own
+partition, which needs the room for it (`sudo btrfs filesystem usage /`):
+
+```bash
+sudo btrfs device remove /dev/nvme0n1p8 /
+```
+
+- `Text file busy`: a swap file is on it. `swapon --show` names the file; turn
+  it off with `sudo swapoff <that file>`, and try again.
+- `unable to go below two devices on raid1`: go back to one copy of your data
+  first, with `sudo btrfs balance start -dconvert=single -mconvert=dup /`.
+
+**2. Encrypt the root** as usual ([INSTALL.md](INSTALL.md)), up to and including
+`post-encryption-setup.sh`.
+
+**3. Encrypt the other partition**, on the encrypted system, in a root shell
+(`sudo -i`). Give it the passphrase of the root: then you type it once at boot,
+and it opens both, one after the other.
+
+```bash
+P=/dev/nvme0n1p8                    # will be ERASED: check it with lsblk -f
+cryptsetup luksFormat --type luks2 --cipher aes-xts-plain64 --key-size 512 --hash sha512 --sector-size 4096 \
+  --pbkdf argon2id --pbkdf-memory 4194304 --pbkdf-force-iterations 10 --pbkdf-parallel 4 $P
+cryptsetup open --test-passphrase $P && echo "passphrase OK"
+```
+
+`4194304` and `10` are the figures of the `aggressive` profile. If the root has
+others (`Memory` and `Time cost` in `cryptsetup luksDump /dev/nvme0n1p6`), use
+those: it is the same passphrase, and the cheaper of the two is the one to attack.
+
+If the root has a recovery key, give this partition the same one. Without it that
+key is no way back, because the root will need both:
+
+```bash
+cryptsetup luksAddKey --hash sha512 $P /path/to/recovery-key.txt
+```
+
+When it says `passphrase OK`, have the partition opened at boot:
+
+```bash
+U=$(cryptsetup luksUUID $P); A="rd.luks.uuid=$U rd.luks.name=$U=data_crypt"; echo "$A"
+echo "data_crypt UUID=$U none luks,discard" >> /etc/crypttab
+sed -i "1s|\$| $A|" /etc/kernel/cmdline
+sed -i "s|^GRUB_CMDLINE_LINUX_DEFAULT=\"|&$A |" /etc/default/grub
+sed -i "/^options /s|\$| $A|" /boot/loader/entries/*.conf
+dracut --regenerate-all --force
+grub2-mkconfig --no-grubenv-update -o /boot/grub2/grub.cfg        # /boot/grub2, NEVER /boot/efi/...
+```
+
+**4. Reboot, and see that it was opened at boot.** `data_crypt` has to be in both
+lists:
+
+```bash
+grep -o 'rd.luks.name=[^ ]*' /proc/cmdline
+ls /dev/mapper
+```
+
+If that boot does not come up: the root does not need the partition yet. Press
+`e` on the entry in GRUB's menu, delete `rd.luks.name=…=data_crypt` and the
+`rd.luks.uuid=…` in front of it from the `linux` line, start with `Ctrl`-`x`, and
+look step 3 over.
+
+**5. Put it back.** From here on the root does not mount without it.
+
+```bash
+sudo btrfs device add /dev/mapper/data_crypt /
+sudo sed -i 's/x-systemd\.growfs,//' /etc/fstab
+```
+
+The second line is for the fstab of Fedora's image. It has systemd grow the root
+at every boot, which systemd cannot do for a btrfs on two partitions; it does no
+harm, but leaves two failed units each time.
+
+The other scripts know such a root: `post-encryption-setup.sh` checks that every
+partition of it is encrypted, the recovery bundle has the header of each, and a
+later configuration-only run of `luks-deploy.sh` keeps both opening at boot. If
+you edit the boot entries with `grubby` yourself, put the `rd.luks` arguments of
+both volumes into one `--args`: it removes every other one.
+
 ## Does it work on anything other than Asahi?
 
 No. AsahiLocker is for Fedora Asahi Remix on Apple Silicon (aarch64) only. The

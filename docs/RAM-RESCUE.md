@@ -48,7 +48,8 @@ Three choices make that work at every stage:
 
 - The stock Fedora Asahi Remix layout: btrfs root, plus separate ext4 `/boot`
   and EFI partitions. `ram-rescue.sh` checks this and refuses anything else,
-  including a root that is already encrypted.
+  including a root that is already encrypted, and one that spans [two
+  partitions](FAQ.md#my-root-is-on-two-partitions).
 - `gdisk` (for `sgdisk`) and `cracklib-dicts`: `sudo dnf install gdisk
   cracklib-dicts`. `ram-rescue.sh` lists anything else it misses.
 - 200 MiB free on `/boot`. The image is about 55 MiB.

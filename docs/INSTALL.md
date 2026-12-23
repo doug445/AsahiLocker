@@ -24,6 +24,19 @@ partition. That is the standard Fedora Asahi Remix layout, so unless you
 customised your install, you are fine. If your root is already `crypto_LUKS`,
 you are already encrypted and there is nothing to do.
 
+Two more things have to be right, and the script stops before it encrypts if
+one is not:
+
+- **The root is on one partition.** `sudo btrfs filesystem show /` prints one
+  `devid` line. If it prints two, see
+  [the FAQ](FAQ.md#my-root-is-on-two-partitions).
+- **There is room.** `df -h / /boot` shows it. `/boot` needs about 100 MiB: once
+  the root is encrypted, every boot image is built anew beside the old one, and
+  a 16 MiB backup of the LUKS header goes there. `sudo dnf remove
+  --oldinstallonly` takes old kernels off. On the root, have 1 GiB free: to make
+  way for the LUKS header, btrfs may have to move its last chunk, which can be
+  that large.
+
 ### 2. Take a backup — a real one
 
 In-place re-encryption rewrites every sector of the root partition. If it is
@@ -142,8 +155,12 @@ Easiest method: with the USB plugged in, run this **on the installed system**,
 then reboot and pick the new entry from the GRUB menu:
 
 ```bash
-sudo grub2-mkconfig -o /boot/grub2/grub.cfg
+sudo grub2-mkconfig --no-grubenv-update -o /boot/grub2/grub.cfg
 ```
+
+`--no-grubenv-update` leaves the kernel arguments in your boot entries alone.
+Without it Fedora rewrites them from `/etc/default/grub`, and one you added with
+`grubby` is gone.
 
 > Watch that output path. `-o /boot/grub2/grub.cfg` is correct; never
 > `-o /boot/efi/EFI/fedora/grub.cfg`. On Asahi the ESP file must stay a small
@@ -254,7 +271,7 @@ again. In order:
 | `Keep or close? (keep/close)` | `/dev/mapper/fedora_crypt` is still open from an earlier run. (Only appears in that case — and then it is the very first prompt.) | `keep` to reuse it (saves a passphrase prompt when re-running), `close` for a fresh start |
 | `Confirm (Type 'sibling' to proceed)` | Only appears when you are running from an installed system rather than live media — the [second-install route](SECOND-INSTALL.md). It prints the install you booted from and the install about to be encrypted, one above the other. | Check they are the right way round, then `sibling`. Anything else aborts |
 | `Continue on battery?` | Below 50% battery, no AC. | Plug in the charger and restart the script. `battery` overrides. |
-| `Select [1-N] or device path` | Numbered menu of candidate partitions for root / boot / EFI. Candidates are scored: NVMe is preferred, matching labels score higher, the larger of two identically-labelled roots wins, and `BOOT`/`EFI` prefer the neighbours of the root you just chose. Anything the running system is using is marked `IN USE`, is never recommended, and cannot be selected at all. The default is almost always right. | Press Enter to accept the default, or type a number |
+| `Select [1-N] or device path` | Numbered menu of candidate partitions for root / boot / EFI. Candidates are scored: NVMe is preferred, matching labels score higher, the larger of two identically-labelled roots wins, and `BOOT`/`EFI` prefer the neighbours of the root you just chose. For `BOOT`, the partition that the EFI GRUB stub loads and whose boot entries start that root wins over a mere neighbour, and a LUKS container the boot entries open under another name (a second btrfs pool member, say) is not recommended as root. The boot files are read through read-only mounts. Anything the running system is using is marked `IN USE`, is never recommended, and cannot be selected at all. The default is almost always right. | Press Enter to accept the default, or type a number |
 | `Accept anyway? (yes/no)` | The chosen partition scored poorly (e.g. it looks like it is on the USB). | `no` unless you are certain |
 | `Unmount it now? (yes/no)` | The target partition is mounted somewhere (live desktops automount internal disks); encryption cannot run on a mounted device. | `yes` — the script unmounts it for you |
 | `Proceed? (yes/no)` | Your root/boot/EFI selections span different physical disks. | `no` unless that is genuinely your layout |
@@ -289,7 +306,7 @@ checkpoint:
   BOOT    : /dev/nvme0n1p5  (UUID=725fee20-...)
   EFI     : /dev/nvme0n1p4  (UUID=A1B2-C3D4)
   Subvols : root=root, home=home
-  Free    : 184320 MiB
+  Free    : 184320 MiB, and 640 MiB on /boot
   Arch    : aarch64
   Crypto  : cryptsetup 2.8.8
   Sector  : 4096-byte LUKS sectors (disk logical 4096, btrfs sectorsize 4096)
@@ -437,7 +454,7 @@ sudo cryptsetup luksDump /dev/nvme0n1p6
 #   → AF hash: sha512   Digests: Hash: sha512
 
 # Boot entries carry the LUKS parameters:
-grep rd.luks /boot/loader/entries/*.conf
+sudo grep -r rd.luks /boot/loader/entries/
 
 # Nothing broken:
 systemctl --failed

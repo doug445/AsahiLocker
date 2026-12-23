@@ -96,11 +96,12 @@ FAQ](docs/FAQ.md#why-is-boot-left-unencrypted) has the measurements.
   `luksFormat` on the same Mac (on a Mac with 8 GB, 2 GiB x 8 by default:
   twice the work). Measured on your machine, enforced at run
   time. No profile, flag or code path goes below stock, and none uses pbkdf2.
-- **Tested where you can check it.** Eight test suites, 195 checks, run on
+- **Tested where you can check it.** Nine test suites, 295 checks, run on
   every push on GitHub's runners, the core of them on aarch64: the real
   encrypt, hard-kill, repair and resume sequence against a loop device, the
-  partition menus on a two-install disk, the boot guards upgraded over the
-  previous release under a real systemd. Every release since 2.1.0 has also
+  partition menus on a two-install disk, a root that spans two partitions, the
+  boot guards upgraded over an earlier release under a real systemd. Every
+  release since 2.1.0 has also
   encrypted the official Fedora Asahi Remix image in a VM and booted it.
   [The record](#tested).
 - **Run on real Macs, by people other than the author.** An M3 MacBook Air,
@@ -119,8 +120,9 @@ FAQ](docs/FAQ.md#why-is-boot-left-unencrypted) has the measurements.
   power cut included, resumes when you run the same command again. A
   mistyped passphrase is asked for again. The script refuses the system it is
   running from and a directory it is about to mount over, and stops at a
-  `/boot` that belongs to a different install.
-- **Audited in full three times.** Every script, every test, every document.
+  `/boot` that belongs to a different install, at a root that is on two
+  partitions, and where there is no room for the new boot images.
+- **Audited in full four times.** Every script, every test, every document.
   Nothing counted as a finding until it had been reproduced, and every
   finding was fixed. The record, with what was found, is under
   [Audit](#audit).
@@ -176,15 +178,19 @@ command many GRUB guides give), and an encrypted Mac stops at a GRUB prompt.
 Fedora's `grub2-mkconfig` refuses that on other Fedora systems, but it looks
 for the stub under `EFI/$ID/`, and on Asahi `ID` is `fedora-asahi-remix`: the
 check never fires. The guard puts the stub back as soon as the write is
-closed, and checks it once more at every boot.
+closed, and checks it once more at every boot. If you change the stub on
+purpose, to follow a `/boot` you moved, it keeps your change and guards that.
 
 Measured live on a MacBook Pro 14" (M2 Max), Fedora Asahi Remix 45, kernel
-7.3.4, SELinux enforcing:
+7.3.4, SELinux enforcing, with the guard of 4.0.0:
 
 | What overwrote the stub | Stub back after the write closed |
 |---|---|
 | A real `sudo grub2-mkconfig -o /boot/efi/EFI/fedora/grub.cfg`: 281 lines over the 4-line stub, Fedora's check silent | **19.4 ms** |
 | A rewrite the way `grub2-mkconfig` writes it, two runs | **17 ms** and **26 ms** |
+
+The guard of 5.0.0, in a VM: 14 to 22 ms after a real `grub2-mkconfig`, five
+runs. With `&& reboot` on the same line, it still came up on the right stub.
 
 It works where the obvious design does not: SELinux does not let systemd watch
 a file on the EFI partition, so a path unit pointed at `grub.cfg` installs,
@@ -292,16 +298,17 @@ Full walkthrough: **[docs/INSTALL.md](docs/INSTALL.md)**
 ## Tested
 
 **On every push**, on GitHub's runners ([CI](https://github.com/doug445/AsahiLocker/actions/workflows/lint.yml)),
-eight suites, 195 checks; the loop-device ones on aarch64:
+nine suites, 295 checks; the loop-device ones on aarch64:
 
 | Suite | What it proves |
 |---|---|
 | [`loopback-core-test.sh`](tests/loopback-core-test.sh) | The exact `cryptsetup reencrypt` the script runs, on a loop device: shrink, encrypt, header and content survival, recovery key, resume after a hard kill (`cryptsetup repair`), 4096-byte sectors, a refused passphrase that must write nothing |
-| [`multi-install-selection-test.sh`](tests/multi-install-selection-test.sh) | The partition menus on a disk with two installs: the running one refused, the right root recommended, `/boot` and EFI paired with it |
-| [`luks-mount-test.sh`](tests/luks-mount-test.sh) | `luks-mount.sh` on a plain and an encrypted loop-image install |
-| [`boot-guards-test.sh`](tests/boot-guards-test.sh) | The boot guards installed over 3.1.0's under a real systemd, an overwrite of the ESP stub undone, a re-run, removal |
+| [`multi-install-selection-test.sh`](tests/multi-install-selection-test.sh) | The partition menus on a disk with two installs: the running one refused, the right root recommended, `/boot` and EFI paired with it; a second btrfs pool member and a relocated `/boot` told apart from the root and the old `/boot` |
+| [`btrfs-pool-test.sh`](tests/btrfs-pool-test.sh) | A root on two partitions: refused for a fresh encryption, with the other partition named; both containers kept opening at boot by a configuration-only run; the right btrfs device shrunk when it is not device 1. Also two partitions with the UUID of `/boot` |
+| [`luks-mount-test.sh`](tests/luks-mount-test.sh) | `luks-mount.sh` on a plain and an encrypted loop-image install, and on a root whose second partition is still locked |
+| [`boot-guards-test.sh`](tests/boot-guards-test.sh) | The boot guards installed over 3.1.0's under a real systemd: an overwrite of the ESP stub undone within half a second, also in a burst of writes and right before a reboot; a stub changed on purpose kept; a re-run, removal |
 | [`boot-tripwire-test.sh`](tests/boot-tripwire-test.sh) | Tampering with a `/boot` tree reported by path, and never recorded over until accepted; what changes at every boot ignored; the kernel-install plugin; the live-USB `verify` |
-| [`deploy-checks-test.sh`](tests/deploy-checks-test.sh) | The default KDF per Mac, the plain-swap check, the lower-case typed words, the USB-C drivers in every initramfs |
+| [`deploy-checks-test.sh`](tests/deploy-checks-test.sh) | The default KDF per Mac, the plain-swap check, the lower-case typed words, the USB-C drivers in every initramfs, the unlock arguments of other LUKS volumes left in place |
 | [`cli-smoke-test.sh`](tests/cli-smoke-test.sh), [`uboot-efivar-test.sh`](tests/uboot-efivar-test.sh) | Every script's command line; the U-Boot variable-file editor |
 
 **Every release since 2.1.0**, end to end in a KVM guest running the official
@@ -391,9 +398,9 @@ review of the code is just as welcome, as an issue or a
 | `bin/luks-tune.sh` | An ncurses front-end (`dialog`, falling back to `whiptail`) for inspecting and re-costing the argon2id parameters of keyslots on volumes that already exist. Shows the measured unlock time and what the cost buys against a GPU fleet before you commit, backs the header up first, and hands the passphrase prompt to `cryptsetup` rather than reading it. Pins `--hash sha512` so a re-cost cannot walk a slot's AF hash back to cryptsetup's `sha256` default. Never creates or destroys a keyslot, never changes a passphrase, never touches data. `--dry-run` prints the command and changes nothing. |
 | `bin/save-luks-recovery-bundle.sh` | Labeled recovery bundle: a fresh, **verified** header backup of **every** LUKS volume on the machine (not just root), the public `luksDump` of each, the **partition table** of every disk holding one (`sfdisk --dump`, so a header backup is never a puzzle about offsets), crypttab/fstab/every command-line carrier/boot entries/EFI boot variables, sha256 sums, and a README with the repair steps for this machine's initramfs style and the checks to make before any header is restored. Refreshes a stale `/boot` emergency copy (keeping the old one). Key files named in crypttab are listed, never copied. `--dry-run` writes nothing. **Key material — never attach it to a bug report.** |
 | `bin/post-encryption.conf.example` | Optional config for the above — snapper subvolumes and any extra units you want enabled post-encryption. |
-| `boot-guards/` | Two small Asahi-specific boot guards, plus an installer that also upgrades older ones: **ESP stub guard** (a systemd path unit that puts the stub back the moment a stray `grub2-mkconfig` overwrites it) and **stale EFI entry cleaner** (removes U-Boot's leftover entries for unplugged USB installers — from `ubootefi.var` on the ESP, where they actually live; `uboot-efivar.py` reads and edits that file). |
+| `boot-guards/` | Two small Asahi-specific boot guards, plus an installer that also upgrades older ones: **ESP stub guard** (a systemd path unit that puts the stub back the moment a stray `grub2-mkconfig` overwrites it, and keeps one you changed on purpose) and **stale EFI entry cleaner** (removes U-Boot's leftover entries for unplugged USB installers — from `ubootefi.var` on the ESP, where they actually live; `uboot-efivar.py` reads and edits that file). |
 | `extras/` | Optional. `boot-tripwire/` records every file on `/boot` and the EFI partition at shutdown and reports at the next boot anything changed while the Mac was off. `luks-fetch-cache` is an aligned LUKS/BitLocker status readout for fastfetch; it reads public header metadata only, no key material. `kbd-backlight/` lights a MacBook keyboard at 100% at the LUKS passphrase prompt: a dracut module that adds the backlight drivers to the initramfs, including Fedora's 0-rescue image; `--always-on` keeps it at 100% after boot too. |
-| `tests/` | `loopback-core-test.sh`: runs the exact encrypt/resume/recovery-key sequence against a throwaway file-backed loop device — including a hard-kill mid-reencrypt followed by `cryptsetup repair` + `--resume-only`, and a passphrase refused at `cryptsetup`'s prompt, which must leave the device untouched. `multi-install-selection-test.sh`: builds a sparse two-install disk and checks the partition menus exclude the running system, recommend the right root, and pair boot/EFI with it. Safe to run locally with sudo. `luks-mount-test.sh`: builds a three-partition loop image laid out like an Asahi install, plain and encrypted, and checks `luks-mount.sh` mounts `/boot` and EFI parent first from the install's own fstab, honours `--ro`, and leaves nothing mounted or unlocked however the directory is spelled. `cli-smoke-test.sh` needs no root: every script answers `--help`, refuses an option it does not know, and stops in one line without `sudo`. `uboot-efivar-test.sh` covers the U-Boot variable-file editor. `deploy-checks-test.sh`, `boot-tripwire-test.sh` and `boot-guards-test.sh`: see [Tested](#tested). All eight run in CI on every push, the loop-device suites on aarch64 runners. |
+| `tests/` | `loopback-core-test.sh`: runs the exact encrypt/resume/recovery-key sequence against a throwaway file-backed loop device — including a hard-kill mid-reencrypt followed by `cryptsetup repair` + `--resume-only`, and a passphrase refused at `cryptsetup`'s prompt, which must leave the device untouched. `multi-install-selection-test.sh`: builds a sparse two-install disk and checks the partition menus exclude the running system, recommend the right root, and pair boot/EFI with it. Safe to run locally with sudo. `luks-mount-test.sh`: builds a three-partition loop image laid out like an Asahi install, plain and encrypted, and checks `luks-mount.sh` mounts `/boot` and EFI parent first from the install's own fstab, honours `--ro`, and leaves nothing mounted or unlocked however the directory is spelled. `cli-smoke-test.sh` needs no root: every script answers `--help`, refuses an option it does not know, and stops in one line without `sudo`. `uboot-efivar-test.sh` covers the U-Boot variable-file editor. `btrfs-pool-test.sh`, `deploy-checks-test.sh`, `boot-tripwire-test.sh` and `boot-guards-test.sh`: see [Tested](#tested). All nine run in CI on every push, the loop-device suites on aarch64 runners. |
 | `docs/` | [COMPATIBILITY](docs/COMPATIBILITY.md) · [INSTALL](docs/INSTALL.md) · [LIVE-USB](docs/LIVE-USB.md) · [SECOND-INSTALL](docs/SECOND-INSTALL.md) · [RAM-RESCUE](docs/RAM-RESCUE.md) · [RECOVERY](docs/RECOVERY.md) · [CRYPTO](docs/CRYPTO.md) · [FAQ](docs/FAQ.md) · [U-Boot bootflow](docs/UBOOT-BOOTFLOW.md) · [Internals](docs/INTERNALS.md) · [Fleet deployment](docs/FLEET.md) · [Tested systems](docs/TESTED-SYSTEMS.md) · [Encrypted /boot research, retired](docs/BOOT-ENCRYPTION-STATUS.md) · [Release history](docs/RELEASE-HISTORY.md) |
 | `tools/boot-probe/` | **Retired research, not part of any install.** Builds throwaway LUKS containers and a self-contained GRUB 2.14 image to measure what argon2id can actually do inside GRUB under U-Boot. Touches no real volume. See [BOOT-ENCRYPTION-STATUS.md](docs/BOOT-ENCRYPTION-STATUS.md). |
 
@@ -551,7 +558,7 @@ If the splash is already back and you want it off:
 
 ```bash
 sudo grubby --update-kernel=ALL --remove-args="rhgb quiet"
-sudo sed -i -E 's/[[:space:]]+rhgb\b//; s/[[:space:]]+quiet\b//' /etc/kernel/cmdline /etc/default/grub
+sudo sed -i -E ':a; s/(^|[ "])(rhgb|quiet)([ "]|$)/\1\3/; ta' /etc/kernel/cmdline /etc/default/grub
 ```
 
 To bring it back later, write the marker again and run the script:
@@ -634,7 +641,8 @@ every action, and [docs/INTERNALS.md](docs/INTERNALS.md) documents each one.
 
 ## Requirements
 
-- An **already-installed** Fedora Asahi Remix system with a **btrfs** root.
+- An **already-installed** Fedora Asahi Remix system with a **btrfs** root, on
+  one partition ([it is on two?](docs/FAQ.md#my-root-is-on-two-partitions)).
 - Somewhere to run the encryption **from** — the script refuses to encrypt the
   filesystem it is booted from, and there is no override for that one.
   Any of the three works:
@@ -653,9 +661,10 @@ every action, and [docs/INTERNALS.md](docs/INTERNALS.md) documents each one.
     install's partitions from every menu and refuses them as targets, so the
     shared-disk hazard is handled — see
     [docs/SECOND-INSTALL.md](docs/SECOND-INSTALL.md).
+- About 100 MiB free on `/boot` and 1 GiB on the root (`df -h / /boot`).
 - AC power connected (the script enforces AC or >50% battery).
-- `cryptsetup` ≥ 2.4 (for `reencrypt --encrypt`), `btrfs-progs`, `dracut`,
-  `grubby` — all present in the live environment.
+- `cryptsetup` ≥ 2.4 (for `reencrypt --encrypt`), `btrfs-progs` and `dracut` —
+  all present in the live environment.
 - 15–60 minutes, depending on partition size.
 
 **AsahiLocker is for Fedora Asahi Remix on Apple Silicon (aarch64) only.** The
@@ -681,11 +690,13 @@ Every question and its full answer is in **[docs/FAQ.md](docs/FAQ.md)**:
 - [Which KDF does this use, and can I change it?](docs/FAQ.md#which-kdf-does-this-use-and-can-i-change-it)
 - [Why is `/boot` left unencrypted?](docs/FAQ.md#why-is-boot-left-unencrypted)
 - [Can swap leak what the encryption protects?](docs/FAQ.md#can-swap-leak-what-the-encryption-protects)
+- [My root is on two partitions](docs/FAQ.md#my-root-is-on-two-partitions)
 - [What happens if the encryption is interrupted — power loss, a crash, a closed lid?](docs/FAQ.md#what-happens-if-the-encryption-is-interrupted--power-loss-a-crash-a-closed-lid)
 - [Will a quantum computer break this?](docs/FAQ.md#will-a-quantum-computer-break-this)
 - [Can I run it unattended across several machines?](docs/FAQ.md#can-i-run-it-unattended-across-several-machines)
 - [Will this work on a Mac with only 8 GB of RAM?](docs/FAQ.md#will-this-work-on-a-mac-with-only-8-gb-of-ram)
 - [Does it work on anything other than Asahi?](docs/FAQ.md#does-it-work-on-anything-other-than-asahi)
+- [My USB keyboard does nothing at the passphrase prompt](docs/FAQ.md#my-usb-keyboard-does-nothing-at-the-passphrase-prompt)
 - [How do I check what I actually ended up with?](docs/FAQ.md#how-do-i-check-what-i-actually-ended-up-with)
 - [Changing your KDF after installation](docs/FAQ.md#changing-your-kdf-after-installation)
 
@@ -749,7 +760,7 @@ is the most useful thing you can send, whether it worked or not.
 
 ## Audit
 
-**AsahiLocker has been code-audited in full three times, for coding excellence** —
+**AsahiLocker has been code-audited in full four times, for coding excellence** —
 every script, the test suites and the documentation, checked for correctness,
 safety and code quality, as independent code review of in-place LUKS2
 full-disk encryption on Apple Silicon. One rule held every time: nothing
@@ -818,6 +829,46 @@ v1.11.0 and v2.0.0 marked the first two. A major number, because the scripts
 are deliberately stricter than before: an option a script does not know is an
 error, `luks-mount.sh umount` acts only on what it mounted, and a run from a
 place that cannot work is refused before it starts.
+
+**2026-12-23 — Claude Opus 5.6 (Anthropic).** A fourth full audit: every script,
+test and document, and the website. It began with a Mac whose `/boot` had no room
+for the next kernel. On a disk where `/boot` had been moved to a bigger
+partition, the menus still recommended the old one, so this time the question
+was what happens on a disk that no longer looks the way the installer left it.
+More than twenty findings, each reproduced before it was fixed: on loop devices,
+or in a KVM guest running the official Fedora Asahi Remix 45 image, 4.2.2 and
+the fixed scripts side by side. The fixed tree then encrypted that guest from
+the RAM rescue, passed the 12-point gate and booted, in the standard layout and
+with `/boot` moved. Among them:
+
+- a root on two partitions (`btrfs device add`) was encrypted by half and did
+  not mount again. It is refused now, with the other partition named; once both
+  are in LUKS, a configuration-only run keeps both opening at boot;
+- with `/boot` nearly full, the run failed *after* the encryption, when there was
+  no room for the new boot images: an encrypted root, and nothing that could
+  open it. The room is measured before anything is written now;
+- `grub2-mkconfig` rewrites the kernel arguments of every boot entry from
+  `/etc/default/grub`. The scripts ran it, so arguments added with `grubby` were
+  lost, and the by-hand repair in RECOVERY.md lost the unlock arguments it had
+  just added;
+- the guard on the EFI partition's GRUB stub missed a write that landed while it
+  was still at work, put the old stub back over one changed on purpose, and after
+  five writes in ten seconds was off until the next boot;
+- `ram-rescue.sh remove --help` removed the rescue, `arm --help` armed it, and
+  `uboot-efivar.py` ignored a misspelt `--dry-run` and wrote;
+- the by-hand recipe went on to encrypt when making the filesystem smaller had
+  failed, as it does on a full disk. That cuts off the filesystem's end, and it
+  does not mount again. The two are one command now;
+- the fleet guide's recipe for a cloned disk gave the EFI partition a new GUID,
+  and m1n1 finds that partition by the old one;
+- `post-encryption-setup.sh` took your own snapper configs off snapper's list,
+  and the recovery bundle found nothing to save where LVM sits inside the
+  container.
+
+The fixes shipped as v5.0.0, and **v5.0.0 marks the audited state**. A major
+number, because two kinds of disk that earlier releases went ahead with are
+refused now: a root on more than one partition, and one without the room to
+finish.
 
 The design decisions are the author's; the audits check that the code keeps
 them. Nothing here has changed hands.

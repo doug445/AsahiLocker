@@ -90,16 +90,23 @@ stopped.
 
 ### Run the test suite
 
-This is the same suite CI runs. It creates loop devices and destroys them
-afterwards; it does not touch any real disk:
+These are the suites CI runs. They create loop devices and destroy them
+afterwards; none touches a real disk:
 
 ```bash
 sudo bash tests/loopback-core-test.sh
 sudo bash tests/multi-install-selection-test.sh
+sudo bash tests/btrfs-pool-test.sh
 sudo bash tests/luks-mount-test.sh
+sudo bash tests/boot-tripwire-test.sh
+bash tests/deploy-checks-test.sh      # no sudo
 bash tests/cli-smoke-test.sh          # no sudo: --help, unknown options, the no-root path
 bash tests/uboot-efivar-test.sh       # no sudo
 ```
+
+The ninth, `tests/boot-guards-test.sh`, installs units into the system it runs
+on and refuses to start outside CI. Run it in a throwaway VM, with
+`sudo CI=true bash tests/boot-guards-test.sh`.
 
 `0 failed` is the invariant; the pass counts move as stages are added.
 `loopback-core-test.sh` reports 43 passes with every stage reachable — a `SKIP`
@@ -108,30 +115,30 @@ because that stage races a hard kill against a live re-encryption and reports
 honestly when it did not manage to build the state it wanted. Stage 9 answers
 cryptsetup's passphrase prompts on a pty (it needs `python3`) and skips its
 weak-passphrase check where there is no cracklib dictionary.
-`luks-mount-test.sh` reports 13 (its encrypted leg also needs `python3`).
-`multi-install-selection-test.sh` reports 12, and its stage 4 skips when
-`dmsetup` is unavailable.
+`luks-mount-test.sh` reports 18 (its encrypted leg also needs `python3`).
+`multi-install-selection-test.sh` reports 21, and its stage 4 skips when
+`dmsetup` is unavailable; `btrfs-pool-test.sh` reports 18 and needs it.
+`cli-smoke-test.sh` reports 39; run as root it reports 27, because the twelve
+checks of the no-root path are skipped.
 
 ### Run the CI lint checks
 
 Exactly what `.github/workflows/lint.yml` runs, so you find failures before the
-PR does. One caveat: CI installs whatever `shellcheck` Ubuntu ships (0.9.0 at
-the time of writing) and a current distro may hand you something several
-releases newer, which is quieter about some warnings -- SC2034 among them. If
-CI reports something your local run did not, check the versions before
-anything else, and reproduce with the one CI uses:
+PR does. One caveat: CI uses the `shellcheck` its Ubuntu runner ships (0.11.0 as
+of December 2026), and releases differ in what they warn about. If CI reports
+something your local run did not, or the other way round, compare the versions
+first, and reproduce with the one CI uses:
 
 ```bash
-curl -sL https://github.com/koalaman/shellcheck/releases/download/v0.9.0/shellcheck-v0.9.0.linux.$(uname -m).tar.xz \
-  | tar xJ && ./shellcheck-v0.9.0/shellcheck --version
+curl -sL https://github.com/koalaman/shellcheck/releases/download/v0.11.0/shellcheck-v0.11.0.linux.$(uname -m).tar.xz \
+  | tar xJ && ./shellcheck-v0.11.0/shellcheck --version
 ```
 
-
 ```bash
-for f in $(git ls-files '*.sh') boot-guards/bin/esp-grub-stub-rebaseline extras/bin/luks-fetch-cache; do \
-  bash -n "$f" || echo "SYNTAX FAIL: $f"; \
-done && shellcheck -S warning $(git ls-files '*.sh') \
-  boot-guards/bin/esp-grub-stub-rebaseline extras/bin/luks-fetch-cache && echo "lint clean"
+S="$(git ls-files '*.sh') boot-guards/bin/esp-grub-stub-rebaseline extras/bin/luks-fetch-cache \
+  extras/boot-tripwire/asahilocker-boot-tripwire extras/boot-tripwire/999-asahilocker-boot-tripwire.install"
+for f in $S; do bash -n "$f" || echo "SYNTAX FAIL: $f"; done
+shellcheck -S warning $S && echo "lint clean"
 ```
 
 ### Dry-run the deploy
@@ -232,7 +239,8 @@ ls -la ~/Projects/grub-argon2-build/install-root/lib/grub/arm64-efi/argon2.mod
 
   ```bash
   for f in $(git ls-files '*.sh') boot-guards/bin/esp-grub-stub-rebaseline \
-    extras/bin/luks-fetch-cache; do \
+    extras/bin/luks-fetch-cache extras/boot-tripwire/asahilocker-boot-tripwire \
+    extras/boot-tripwire/999-asahilocker-boot-tripwire.install; do \
     grep -q 'SPDX-License-Identifier: MIT' "$f" || echo "MISSING LICENSE: $f"; \
   done && echo "all scripts licensed"
   ```

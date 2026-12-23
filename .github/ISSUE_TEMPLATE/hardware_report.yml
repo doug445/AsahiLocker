@@ -42,7 +42,7 @@ body:
     id: versions
     attributes:
       label: AsahiLocker version, Fedora Asahi Remix release, kernel
-      placeholder: "v4.0.0, Fedora Asahi Remix 45, 7.3.4-401.asahi.fc45"
+      placeholder: "v5.0.0, Fedora Asahi Remix 45, 7.3.4-401.asahi.fc45"
     validations:
       required: true
 

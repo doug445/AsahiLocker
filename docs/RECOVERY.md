@@ -52,6 +52,12 @@ sudo umount /mnt
 
 The system boots normally again. Nothing was lost.
 
+**It stopped at the shrink itself** (`unable to resize … No space left on
+device`)? Then there is nothing to undo. btrfs has handed out the whole
+partition and has no room to move its last chunk, up to 1 GiB, out of the way.
+Boot the install, delete what you can spare (what an old snapshot still holds is
+not free yet), run `sudo btrfs balance start -dusage=50 /`, and start again.
+
 ---
 
 ## Encryption was interrupted
@@ -86,6 +92,10 @@ the container, redoes every config step (crypttab, fstab, kernel cmdline, GRUB
 defaults, BLS entries, dracut config, all initramfs images — all idempotent) and
 re-runs the full verification gate. No data is touched.
 
+Does the log of the first run say `No space left on device`? Up to 4.2.2 the
+script did not check whether `/boot` had room. Make some before you run it again:
+`luks-mount.sh chroot`, as below, then `dnf remove --oldinstallonly` and `exit`.
+
 To do the same by hand instead: open, mount, chroot, and repair.
 
 `luks-mount.sh` does steps 1 to 5 below in one command. It unlocks the
@@ -103,6 +113,8 @@ Or step by step:
 ```bash
 # 1. Open the container
 sudo cryptsetup open /dev/nvme0n1p6 fedora_crypt
+#    (a root on two partitions: open the other one as well, under the name the
+#    install's crypttab gives it; luks-mount.sh says which are still locked)
 
 # 2. Confirm the filesystem inside is intact
 sudo blkid /dev/mapper/fedora_crypt        # → TYPE="btrfs"
@@ -119,7 +131,7 @@ for i in dev dev/pts proc sys run; do sudo mount --bind "/$i" "/mnt/$i"; done
 sudo chroot /mnt /bin/bash
 ```
 
-Inside the chroot, check each of the five things that must be right:
+Inside the chroot, check each of the six things that must be right:
 
 ```bash
 LUKS_UUID=$(cryptsetup luksUUID /dev/nvme0n1p6)
@@ -128,6 +140,7 @@ echo "LUKS UUID: $LUKS_UUID"
 cat /etc/crypttab              # → fedora_crypt UUID=<LUKS_UUID> none luks,discard
 cat /etc/fstab                 # → / and /home on /dev/mapper/fedora_crypt
 cat /etc/kernel/cmdline        # → contains rd.luks.uuid= and rd.luks.name=
+grep rd.luks /etc/default/grub               # → both, in GRUB_CMDLINE_LINUX_DEFAULT
 grep rd.luks /boot/loader/entries/*.conf     # → EVERY entry has both
 cat /etc/dracut.conf.d/99-luks.conf          # → add_dracutmodules+=" crypt dm btrfs "
 ```
@@ -139,7 +152,10 @@ Fix whatever is missing:
 echo "fedora_crypt UUID=$LUKS_UUID none luks,discard" >> /etc/crypttab
 
 # kernel cmdline (source of truth for future kernel installs)
-echo " rd.luks.uuid=$LUKS_UUID rd.luks.name=$LUKS_UUID=fedora_crypt" >> /etc/kernel/cmdline
+sed -i "1s|\$| rd.luks.uuid=$LUKS_UUID rd.luks.name=$LUKS_UUID=fedora_crypt|" /etc/kernel/cmdline
+
+# GRUB's defaults: a plain grub2-mkconfig rewrites every boot entry from them
+sed -i "s|^GRUB_CMDLINE_LINUX_DEFAULT=\"|&rd.luks.uuid=$LUKS_UUID rd.luks.name=$LUKS_UUID=fedora_crypt |" /etc/default/grub
 
 # dracut modules
 echo 'add_dracutmodules+=" crypt dm btrfs "' > /etc/dracut.conf.d/99-luks.conf
@@ -149,15 +165,18 @@ echo 'add_drivers+=" dwc3-apple reset-apple-cio thunderbolt_apple sn201202x "' >
 # rebuild every initramfs
 dracut --regenerate-all --force
 
-# update every BLS entry
+# update every BLS entry (if the install opens another LUKS volume at boot, put
+# that one's two arguments in here too: grubby removes the ones left out; and in
+# /etc/default/grub, above)
 grubby --update-kernel=ALL \
        --args="rd.luks.uuid=$LUKS_UUID rd.luks.name=$LUKS_UUID=fedora_crypt"
 
-# regenerate the real grub.cfg — note the /boot path, NOT the ESP path
-grub2-mkconfig -o /boot/grub2/grub.cfg
+# regenerate the real grub.cfg — note the /boot path, NOT the ESP path — and
+# leave the boot entries as they are now
+grub2-mkconfig --no-grubenv-update -o /boot/grub2/grub.cfg
 ```
 
-Then exit, unmount, reboot:
+Run the six checks once more. Then exit, unmount, reboot:
 
 ```bash
 exit
@@ -171,9 +190,11 @@ sudo reboot
 1. **`rd.luks.name` missing.** `rd.luks.uuid` alone creates
    `/dev/mapper/luks-<UUID>`, but fstab says `/dev/mapper/fedora_crypt`. The
    names do not match, root never mounts. You need *both* parameters.
-2. **BLS entries not updated.** Fedora uses Boot Loader Specification entries.
-   Editing `/etc/default/grub` and running `grub2-mkconfig` does **not** touch
-   `/boot/loader/entries/*.conf`. Use `grubby --update-kernel=ALL`.
+2. **The arguments are not in the boot entries.** GRUB boots the entries in
+   `/boot/loader/entries/`. `grubby --update-kernel=ALL` puts arguments there, but
+   on Fedora Asahi not into `/etc/default/grub`, and `grub2-mkconfig` replaces the
+   ones in the entries with those in that file. So they have to be in both, or
+   the next `grub2-mkconfig` takes them off again.
 
 ---
 
@@ -260,7 +281,12 @@ STUB
 sudo umount /mnt/efi
 ```
 
-Install `boot-guards/` afterwards so it cannot happen again.
+Install `boot-guards/` afterwards so it cannot happen again. If they are there
+already, nothing more is needed: at the next boot the guard sees that the new
+stub loads this system's `/boot`, and records it. If `systemctl --failed` lists
+`esp-grub-stub-guard.service`, the stub is wrong and the guard has nothing good
+to put back: write it as above, then run
+`sudo /usr/local/sbin/esp-grub-stub-rebaseline`.
 
 ---
 
@@ -319,8 +345,8 @@ When asking for help, include:
 
 ```bash
 sudo cryptsetup luksDump /dev/nvme0n1p6 | head -30
-cat /etc/crypttab /etc/fstab /etc/kernel/cmdline
-grep options /boot/loader/entries/*.conf
+sudo cat /etc/crypttab /etc/fstab /etc/kernel/cmdline
+sudo grep -r ^options /boot/loader/entries/
 ```
 
 plus the `luks-deploy-*.log` from the run.

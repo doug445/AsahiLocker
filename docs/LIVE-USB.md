@@ -296,11 +296,13 @@ Three methods, easiest first.
 With the USB plugged in, run this **on the installed system**:
 
 ```bash
-sudo grub2-mkconfig -o /boot/grub2/grub.cfg
+sudo grub2-mkconfig --no-grubenv-update -o /boot/grub2/grub.cfg
 ```
 
 `os-prober` picks up the USB and adds an entry (e.g. `/dev/sda3`) to your normal
-GRUB menu. Reboot, pick it, done.
+GRUB menu. Reboot, pick it, done. (`--no-grubenv-update` leaves the kernel
+arguments in your boot entries alone; without it Fedora rewrites them from
+`/etc/default/grub`, and one you added with `grubby` is gone.)
 
 > **If no USB entry appears**, os-prober is probably disabled — recent Fedora
 > defaults to `GRUB_DISABLE_OS_PROBER=true`. Set it to `false` in

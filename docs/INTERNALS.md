@@ -15,7 +15,7 @@ before it lets you reboot.
 | 4/8 | Resizes btrfs back to fill the container, mounts a chroot using the auto-detected subvolumes |
 | 5/8 | Enrols the optional recovery key, then backs up the LUKS header to `/boot/` **and** to the script's own directory |
 | 6/8 | Rewrites `crypttab`, `fstab`, `/etc/default/grub`, `/etc/kernel/cmdline`, dracut config |
-| 7/8 | Rebuilds **all** initramfs images (with self-repair), updates **all** BLS entries via `grubby`, regenerates `grub.cfg`, then labels every file the deployment wrote with `setfiles` and the *target's* own SELinux `file_contexts`, and reads the labels back from the files |
+| 7/8 | Rebuilds **all** initramfs images (with self-repair), writes the unlock arguments into **all** BLS entries, regenerates `grub.cfg`, then labels every file the deployment wrote with `setfiles` and the *target's* own SELinux `file_contexts`, and reads the labels back from the files |
 | 8/8 | 12-point verification gate — blocks the "you may reboot" message until every check passes |
 
 ## Resume and re-entrancy
@@ -26,7 +26,7 @@ both interruption classes automatically:
 | Where it died | How re-running recovers |
 |---|---|
 | **Mid-encryption** (power loss, killed terminal) | The LUKS2 header carries the `online-reencrypt` requirement flag. The script detects it, offers to finish with `cryptsetup reencrypt --resume-only`, then continues into the normal config phase. |
-| **During the config phase** (steps 5–8) | The header is complete but boot config is half-written. The script offers **configuration-only mode**: it unlocks the container, discovers subvolumes *through the mapper*, skips the shrink/encrypt steps, redoes every config step (all idempotent — fstab conversion, crypttab dedupe, grubby, dracut), and re-runs the full verification gate. Confirmation word is `configure` instead of `encrypt`. |
+| **During the config phase** (steps 5–8) | The header is complete but boot config is half-written. The script offers **configuration-only mode**: it unlocks the container, discovers subvolumes *through the mapper*, skips the shrink/encrypt steps, redoes every config step (all idempotent — fstab conversion, crypttab dedupe, boot arguments, dracut), and re-runs the full verification gate. Confirmation word is `configure` instead of `encrypt`. |
 | **Header unreadable** (`luksDump` fails on a `crypto_LUKS` partition) | Refuses with a pointer to `cryptsetup repair` — nothing destructive is attempted. |
 
 A stale open mapper from a previous run can be kept (`keep`) and is reused,
@@ -59,6 +59,8 @@ Originals are kept on the target as `/etc/fstab.pre-luks`,
 `/etc/default/grub.pre-luks` and `/etc/kernel/cmdline.pre-luks`, and next to
 the script in `pre-luks-state-<timestamp>/` as `fstab`, `grub-defaults` and
 `kernel-cmdline`, with the BLS entries, `blkid`, `lsblk` and the subvolume list.
+The `.pre-luks` files are the originals for good: running the configuration
+again does not replace them. (Up to 4.2.2 it did, with the converted files.)
 
 ### Why all four of cmdline, GRUB defaults, BLS entries and crypttab
 
@@ -66,15 +68,33 @@ They are not redundant — each covers a different moment:
 
 - **`/boot/loader/entries/*.conf`** is what GRUB reads *at this boot*. Miss these
   and the kernel never receives `rd.luks.uuid`, so the initramfs never unlocks
-  anything. Editing `/etc/default/grub` and running `grub2-mkconfig` does **not**
-  update them — Fedora uses BLS. This is the single most common reason a
-  hand-rolled LUKS conversion fails to boot.
+  anything. This is the single most common reason a hand-rolled LUKS conversion
+  fails to boot.
 - **`/etc/kernel/cmdline`** is the source of truth for `kernel-install`. Miss it
   and the *next* kernel update generates a BLS entry with no LUKS parameters —
   the box boots fine today and mysteriously fails weeks later.
-- **`/etc/default/grub`** covers a full `grub2-mkconfig` regeneration.
+- **`/etc/default/grub`** covers a full `grub2-mkconfig` regeneration: Fedora's
+  replaces the arguments in every BLS entry with the ones in this file. Miss it
+  and the box boots until someone runs `grub2-mkconfig`.
 - **`/etc/crypttab`** is what the running system and dracut use to know the mapper
   name.
+
+### Other containers' unlock arguments are left alone
+
+A Mac may open more than one LUKS container at boot, each with its own
+`rd.luks.uuid=` and `rd.luks.name=`. The script adds the root's to what is
+there, in the same words on all three command lines, and the gate compares each
+with the copy taken before the run: an argument of another container that went
+missing is an error (V3 to V5). Up to 4.2.2 the entries were edited with
+`grubby --args`, which first removes *every* argument of the same name, whatever
+its value: a second container was no longer opened at boot after a
+configuration-only run. If you use `grubby` yourself, give it the arguments of
+all containers in one `--args`.
+
+Kernel arguments of your own stay too. Left to itself, `grub2-mkconfig` replaces
+the ones in the entries with those in `/etc/default/grub`, and what you added with
+`grubby` is not there on Fedora Asahi. So the deploy and `ram-rescue.sh` run it
+with `--no-grubenv-update`. (Up to 4.2.2 both took such arguments off.)
 
 ### Why `rd.luks.name` and not just `rd.luks.uuid`
 
@@ -93,10 +113,10 @@ The script will not tell you it succeeded until all of these pass:
 |-------|----------|
 | V1 | `crypttab` has `fedora_crypt` with the correct LUKS UUID |
 | V2 | `fstab` references `/dev/mapper/fedora_crypt`, with no stale btrfs UUID left |
-| V3 | `/etc/default/grub` has `rd.luks.uuid`, `rd.luks.name` (`GRUB_ENABLE_CRYPTODISK` is a warn — `/boot` is unencrypted, GRUB never opens the LUKS volume) |
-| V4 | `/etc/kernel/cmdline` has `rd.luks.uuid` and `rd.luks.name` |
-| V5 | **Every** BLS entry in `/boot/loader/entries/` contains `rd.luks.uuid` |
-| V6 | A GRUB config exists (BLS `blscfg` or inline LUKS parameters), and the ESP `grub.cfg` is still the chainload **stub**, not a full generated config |
+| V3 | `/etc/default/grub` has `rd.luks.uuid` and `rd.luks.name` with this volume's UUID and mapper name, and has lost no other container's (`GRUB_ENABLE_CRYPTODISK` is a warn — `/boot` is unencrypted, GRUB never opens the LUKS volume) |
+| V4 | The same for `/etc/kernel/cmdline` |
+| V5 | The same for **every** BLS entry in `/boot/loader/entries/` |
+| V6 | A GRUB config exists (BLS `blscfg`, or the same arguments inline), and the ESP `grub.cfg` is still the chainload **stub**, not a full generated config |
 | V7 | Non-rescue initramfs images exist and are larger than 5 MB |
 | V8 | A LUKS header backup exists on the target (and, if available, on the USB) |
 | V9 | `/etc/dracut.conf.d/99-luks.conf` is present with the `crypt` module |
@@ -123,7 +143,6 @@ Failures in the fragile steps are retried rather than fatal:
 | `dracut --regenerate-all` fails | Falls back to rebuilding per kernel |
 | Per-kernel dracut fails | Retries with explicit `--add "crypt dm btrfs"` |
 | Initramfs lacks cryptsetup | Rebuilds with `--add "crypt dm"`, then `--install /usr/sbin/cryptsetup` |
-| `grubby --update-kernel=ALL` fails | Tries kernels individually, then direct `sed` on the BLS entry files |
 | Chroot subvol mount fails | Falls back to a `subvolid=5` top-level mount |
 
 Crucially, **old initramfs images are never deleted**. The script uses
@@ -140,7 +159,9 @@ working image intact rather than leaving you with zero bootable kernels.
 | Battery / AC check | Power loss mid-encryption (refuses below 50% without override) |
 | Stale mapper detection | Colliding with a half-finished previous run |
 | Same-disk sanity check | Root/boot/EFI selections silently spanning different disks |
-| **fstab cross-validation** | Picking a boot/EFI partition that belongs to a *different* install on the same machine: the UUIDs of the selected BOOT and EFI partitions are checked against the `/boot` and `/boot/efi` entries in the target's own fstab, and a mismatch requires a typed `mismatch` override |
+| **fstab cross-validation** | Picking a boot/EFI partition that belongs to a *different* install on the same machine, or a `/boot` this one has moved away from: the UUIDs of the selected BOOT and EFI partitions are checked against the `/boot` and `/boot/efi` entries in the target's own fstab. A mismatch names the partition that does match, and requires a typed `mismatch` override. Two partitions with the *same* UUID (a copy of `/boot`, or a second install from the same image) stop the run: which of them the Mac boots from would be a matter of luck |
+| One-partition check | Encrypting half a filesystem. A btrfs root can span several partitions, and only one is encrypted at a time; while another one is still plain, some of your files can be read from it. The script reads the member list from the btrfs superblock, stops, and names the partitions. Members that are LUKS containers already are opened, and get their unlock arguments too. What to do: [FAQ](FAQ.md#my-root-is-on-two-partitions) |
+| Room check | An encrypted root and no boot image that can open it. Once the root is encrypted, the run writes a 16 MiB backup of the header to `/boot` and builds every boot image again, each beside the old one; dracut puts them together in the root's `/var/tmp`. So `/boot` needs room for the header and one image more, the root 256 MiB (it takes about half of that), and the directory of the script 32 MiB. A fresh encryption stops when there is less, a configuration-only run warns. The shrink in step 1 can need more: where btrfs has handed out the whole partition, it moves its last chunk first, up to 1 GiB. Without the room for that, the run stops there, before the encryption. (Up to 4.2.2 only the root was looked at, for 64 MiB.) |
 | Plain-swap check | Encrypting the root while the install swaps to the disk outside the encryption: a swap partition, a swap file on `/boot` or another plain filesystem, a mapper crypttab does not list. Read from the target's fstab and `.swap` units; zram and a swap file on the root are fine. A fresh encryption stops until `swap` is typed; a resume or configuration-only run warns |
 | Lower-case typed words | Caps Lock left on for the passphrase. Every word the script asks for (`encrypt`, `configure`, `swap`, `battery`, `mismatch`, `force`, `sibling`, `align`, `uuid-changed`) is lower case, which cannot be typed with Caps Lock on; the word in capitals is answered with a Caps Lock warning and asked for again. Up to 3.1.0 they were all capitals |
 | Default KDF by RAM | A Mac with 8 GB starting with a KDF that takes half its memory at every boot: `moderate` is its default, whatever the chip; `aggressive` everywhere else |
