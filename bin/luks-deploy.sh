@@ -2372,7 +2372,9 @@ cross_check_part() {
             || fatal "Two partitions with the same UUID: settle which one is $2, then re-run."
         return 0
     fi
-    there=$(blkid -U "$want" 2>/dev/null || true)
+    # Not blkid -U: it goes by udev's by-uuid link, which can still name the old
+    # partition right after a UUID was changed. Read the partitions instead.
+    there=$(blkid -c /dev/null -t "UUID=$want" -o device 2>/dev/null | head -1 || true)
     echo ""
     err "  fstab cross-check MISMATCH for $1:"
     err "    You selected      : $3 (UUID=$4)"
