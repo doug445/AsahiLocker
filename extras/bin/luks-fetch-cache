@@ -37,6 +37,7 @@ CACHE="${LUKS_FETCH_CACHE:-/var/cache/luks-fetch.txt}"
 LINE="${1:-}"
 MAXAGE=1800    # seconds — reuse a fresh cache instead of re-dumping every header per line
 LOCK=/run/luks-fetch-cache.lock
+LOCKWAIT=3     # seconds — keep below fastfetch's 5 s command timeout
 # LUKS UUIDs of volumes that GRUB itself must unlock (as opposed to the initramfs).
 # Such volumes are KDF-constrained by whatever GRUB is installed:
 #   GRUB >= 2.14: argon2i/id/d supported. The usable memory cost is set by the
@@ -165,9 +166,13 @@ if [ -n "$LINE" ]; then
   fresh_cache && { emit "$(cat "$CACHE")"; exit 0; }
 fi
 exec 9>"$LOCK" 2>/dev/null || true
-flock 9 2>/dev/null || true
+# Bounded wait: a holder stuck on a bad device must not hang every later run. On
+# timeout a stale line beats no line; a full run just carries on without the lock.
+locked=1; flock -w "$LOCKWAIT" 9 2>/dev/null || locked=0
 if [ -n "$LINE" ]; then
-  fresh_cache && { emit "$(cat "$CACHE")"; exit 0; }
+  if fresh_cache || { [ "$locked" -eq 0 ] && [ -s "$CACHE" ]; }; then
+    emit "$(cat "$CACHE")"; exit 0
+  fi
 fi
 
 emit_luks() {
@@ -214,8 +219,20 @@ emit_bitlk() {
 }
 
 out=""; first=1
-mapfile -t devs < <( { blkid -t TYPE=crypto_LUKS -o device; \
-                       blkid -t TYPE=BitLocker  -o device; } 2>/dev/null | sort )
+# The scan runs with fd 9 closed (see the closing brace), so a blkid stuck in the
+# kernel cannot inherit the lock and keep holding it after this script is gone.
+{
+# Name the devices to probe instead of letting blkid sweep everything: a bare sweep
+# also reads optical drives, and the fake CD-ROM some USB sticks and card readers
+# expose can stall every read for 30 s or more, hanging this script (and the lock).
+# lsblk gets TYPE from sysfs, so building the list never touches the media.
+mapfile -t cands < <(lsblk -lnpo TYPE,NAME 2>/dev/null | awk '$1!="rom"{print $2}' | sort -u)
+devs=()
+# The guard matters: blkid with an empty device list falls back to the full sweep.
+if [ "${#cands[@]}" -gt 0 ]; then
+  mapfile -t devs < <( { blkid -t TYPE=crypto_LUKS -o device "${cands[@]}"; \
+                         blkid -t TYPE=BitLocker  -o device "${cands[@]}"; } 2>/dev/null | sort )
+fi
 for d in "${devs[@]}"; do
   case "$(blkid -o value -s TYPE "$d" 2>/dev/null)" in
     crypto_LUKS) line=$(emit_luks  "$d");;
@@ -227,6 +244,7 @@ for d in "${devs[@]}"; do
   if [ $first -eq 1 ]; then out="$line"; first=0
   else out="$out"$'\n'"$line"; fi
 done
+} 9>&-
 if [ -z "$out" ]; then
   # An empty sweep is not evidence of an unencrypted machine when this ran
   # unprivileged: luksDump needs root and fastfetch does not have it, and
