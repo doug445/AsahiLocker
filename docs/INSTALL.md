@@ -367,8 +367,11 @@ sudo ./AsahiLocker/bin/post-encryption-setup.sh
 
 This saves a labeled recovery bundle, creates the snapper snapshot subvolumes
 (which must be made *after* encryption so they live on the encrypted volume),
-enables the boot guards, and verifies the result. It is idempotent — safe to
-re-run.
+enables the boot guards, installs the man pages of the commands, and verifies
+the result. It is idempotent — safe to re-run. From then on, `man asahilocker`
+is the overview, and every command has a page, such as `man luks-tune.sh`. The
+boot guards and the extras bring their own pages. To have all of them at once,
+or before you encrypt: `sudo ./AsahiLocker/man/install.sh`.
 
 To also enable your own units afterwards, copy the example config:
 
@@ -474,6 +477,7 @@ sudo ./AsahiLocker/extras/install.sh --uninstall
 sudo ./AsahiLocker/extras/boot-tripwire/install.sh --uninstall   # if installed
 sudo ./AsahiLocker/extras/kbd-backlight/install.sh --uninstall   # if installed
 sudo ./AsahiLocker/bin/ram-rescue.sh remove     # if you built the RAM rescue
+sudo ./AsahiLocker/man/install.sh --uninstall   # the man pages
 ```
 
 Removing the *encryption* is a different matter: `cryptsetup reencrypt

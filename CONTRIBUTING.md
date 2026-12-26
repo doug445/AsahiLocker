@@ -102,9 +102,11 @@ sudo bash tests/boot-tripwire-test.sh
 bash tests/deploy-checks-test.sh      # no sudo
 bash tests/cli-smoke-test.sh          # no sudo: --help, unknown options, the no-root path
 bash tests/uboot-efivar-test.sh       # no sudo
+bash tests/man-test.sh                # no sudo; needs groff and man-db
+bash tests/luks-fetch-cache-test.sh   # no sudo
 ```
 
-The ninth, `tests/boot-guards-test.sh`, installs units into the system it runs
+The eleventh, `tests/boot-guards-test.sh`, installs units into the system it runs
 on and refuses to start outside CI. Run it in a throwaway VM, with
 `sudo CI=true bash tests/boot-guards-test.sh`.
 
@@ -118,7 +120,7 @@ weak-passphrase check where there is no cracklib dictionary.
 `luks-mount-test.sh` reports 18 (its encrypted leg also needs `python3`).
 `multi-install-selection-test.sh` reports 21, and its stage 4 skips when
 `dmsetup` is unavailable; `btrfs-pool-test.sh` reports 18 and needs it.
-`cli-smoke-test.sh` reports 39; run as root it reports 27, because the twelve
+`cli-smoke-test.sh` reports 42; run as root it reports 29, because the thirteen
 checks of the no-root path are skipped.
 
 ### Run the CI lint checks
@@ -251,6 +253,9 @@ ls -la ~/Projects/grub-argon2-build/install-root/lib/grub/arm64-efi/argon2.mod
   not know.** `tests/cli-smoke-test.sh` checks both for every script; add yours
   to its list. An installer that treats an unknown argument as "install" is a
   bug, not a convenience.
+- **Every command has a man page in `man/`.** When you add or change an option,
+  change the page; `tests/man-test.sh` fails when one is missing. A new page also
+  goes into the list in `man/install.sh`.
 - **Anything touching the encrypt path needs a test** in
   `tests/loopback-core-test.sh`. Build the state you want to assert against
   deterministically — do not race a `kill` and then guess what state you

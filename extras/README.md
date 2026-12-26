@@ -1,6 +1,7 @@
 # extras — `luks-fetch-cache`, `kbd-backlight` and `boot-tripwire`
 
-All three optional. [`kbd-backlight/`](#kbd-backlight--the-keyboard-lit-at-the-passphrase-prompt) and [`boot-tripwire/`](#boot-tripwire--was-boot-changed-while-the-mac-was-off) are at the end.
+All three optional. Each installer also installs a man page: `man luks-fetch-cache`,
+`man asahi-kbd-backlight`, `man asahilocker-boot-tripwire`. [`kbd-backlight/`](#kbd-backlight--the-keyboard-lit-at-the-passphrase-prompt) and [`boot-tripwire/`](#boot-tripwire--was-boot-changed-while-the-mac-was-off) are at the end.
 
 `luks-fetch-cache` gives an aligned, one-line-per-volume summary of every LUKS and BitLocker
 encrypted volume attached to the machine, for use as a fastfetch module.
@@ -58,7 +59,10 @@ half-parsed line for a header it was not allowed to read.
   sweep probes every block device, which is why the interval is loose — it avoids
   constantly waking idle USB disks.
 - Concurrent per-line calls are serialised on a flock, so only the first does the
-  actual scan.
+  actual scan. The wait is 3 seconds at most: behind a scan that is stuck, a line
+  comes from the cache.
+- Optical drives are not read. Some USB sticks and card readers have a fake one
+  that lets every read time out.
 - `GRUB_UUIDS` tags volumes that GRUB itself must unlock (as opposed to the
   initramfs) with `(GRUB boot)`. Empty by default:
   `GRUB_UUIDS=" <uuid> " luks-fetch-cache`. Such volumes are KDF-constrained:

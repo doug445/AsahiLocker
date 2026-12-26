@@ -8,6 +8,9 @@ sudo ./AsahiLocker/boot-guards/install.sh
 sudo ./AsahiLocker/boot-guards/install.sh --uninstall
 ```
 
+It installs a man page for each of the four commands too: `man restore-esp-grub-stub.sh`,
+`esp-grub-stub-rebaseline`, `clean-stale-efi-entries.sh` and `uboot-efivar.py`.
+
 ## esp-grub-stub-guard
 
 `/boot/efi/EFI/fedora/grub.cfg` on Asahi is a three- or four-line **stub** that finds
