@@ -32,8 +32,8 @@ jobs:
             extras/boot-tripwire/999-asahilocker-boot-tripwire.install
 
   cli:
-    # --help, unknown options and the no-root path of every script: no root,
-    # no device.
+    # --help, unknown options and the no-root path of every script, the man
+    # pages: no device.
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -41,6 +41,13 @@ jobs:
         run: bash tests/cli-smoke-test.sh
       - name: default KDF profile, plain-swap check, unlock arguments
         run: bash tests/deploy-checks-test.sh
+      - name: fastfetch readout with a drive that does not answer
+        run: bash tests/luks-fetch-cache-test.sh
+      - name: man pages
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q groff man-db
+          bash tests/man-test.sh
 
   uboot-efivar:
     runs-on: ubuntu-latest
