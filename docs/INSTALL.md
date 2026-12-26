@@ -427,7 +427,9 @@ sudo ./AsahiLocker/extras/install.sh
 ```
 
 Adds `luks-fetch-cache` for fastfetch — an aligned per-volume summary of LUKS and
-BitLocker volumes (KDF, cipher, key size). Public header metadata only.
+BitLocker volumes (KDF, cipher, key size), renewed whenever a drive comes or goes.
+Public header metadata only. [extras/README.md](../extras/README.md) has the two
+lines for your fastfetch config.
 
 ---
 

@@ -39,6 +39,9 @@
 #   3. behind a lock that is never released, a line for fastfetch comes from
 #      the cache, however old, and a full run goes on by itself, both in less
 #      than the 5 seconds fastfetch waits
+#   4. "N-" gives every volume from line N on, and the config that asks for it
+#      has no limit; one module per line still says how many do not fit
+#   5. without root, the cache is served at once, whatever its age
 #
 # lsblk, blkid and cryptsetup are stand-ins: no root, no device. The same was
 # seen once on a real kernel, with a CD-ROM of the scsi_debug module that drops
@@ -81,6 +84,10 @@ cat > "$WORK/bin/cryptsetup" <<'STUB'
 [ "$1" = luksDump ] || { echo 00000000-0000-4000-8000-000000000001; exit 0; }
 printf 'Version:       \t2\n\tPBKDF:      argon2id\n\tTime cost:  10\n\tMemory:     4194304\n\tThreads:    4\n\tAF hash:    sha512\n'
 STUB
+cat > "$WORK/bin/id" <<'STUB'
+#!/bin/bash
+echo "${TEST_UID:-0}"
+STUB
 chmod 755 "$WORK"/bin/*
 export WORK PATH="$WORK/bin:$PATH" LUKS_FETCH_CACHE="$WORK/cache" LUKS_FETCH_CONFIG=/nonexistent
 WANT='tst0p1     LUKS2 argon2id, 4 GiB, 4 threads, t=10, sha512'
@@ -109,6 +116,40 @@ else fail "line 1: exit $rc after ${ms} ms, '$out'"; fi
 run
 if [ "$rc" -eq 0 ] && [ "$ms" -lt 5000 ] && [ "$out" = "$WANT" ]; then pass "a full run goes on without the lock (${ms} ms)"
 else fail "full run: exit $rc after ${ms} ms, '$out'"; fi
+
+kill "$HOLDER" 2>/dev/null; wait "$HOLDER" 2>/dev/null; HOLDER=""
+
+echo "== 4. as many lines as there are volumes =="
+check() { if [ "$2" = "$3" ]; then pass "$1"; else fail "$1: '$2'"; fi; }
+export TEST_UID=1000 LUKS_FETCH_CONFIG="$WORK/config.jsonc"
+seq -f 'vol%g' 12 > "$WORK/cache"; touch -d '3 days ago' "$WORK/cache"
+cat > "$WORK/config.jsonc" <<'CONF'
+{ "modules": [ // two modules, any number of volumes
+  { "type": "command", "key": "Disk", "text": "luks-fetch-cache 1" },
+  { "type": "command", "key": " ", "splitLines": true, "text": "luks-fetch-cache 2-" }, ] }
+CONF
+# python3 reads the config. Without it the indent is that of "Disk Encryption: ".
+PY=1; PAD=6; command -v python3 >/dev/null 2>&1 || { PY=0; PAD=17; }
+IND=$(printf '%*s' "$PAD" '')
+check "line 1 is the first volume, without a count" "$("$WORK/luks-fetch-cache" 1)" vol1
+check "2- is all the others, indented" "$("$WORK/luks-fetch-cache" 2-)" "$(seq -f "${IND}vol%g" 2 12)"
+echo vol1 > "$WORK/cache"
+check "2- is nothing with one volume" "$("$WORK/luks-fetch-cache" 2-)" ""
+seq -f 'vol%g' 12 > "$WORK/cache"
+sed -i 's/, "splitLines": true//; s/2-"/2"/' "$WORK/config.jsonc"
+if [ "$PY" -eq 1 ]; then check "one module per line: the last says what is missing" "$("$WORK/luks-fetch-cache" 2)" "${IND}vol2  (+10 more)"
+else echo "  SKIP: no python3, so the modules are not counted"; fi
+"$WORK/luks-fetch-cache" 2-3 >/dev/null 2>&1; check "an unknown argument is refused" $? 2
+
+echo "== 5. without root =="
+: > "$WORK/blkid.log"; run 1
+if [ "$out" = vol1 ] && [ "$ms" -lt 1500 ] && [ ! -s "$WORK/blkid.log" ]; then pass "an old cache is served at once, without a scan (${ms} ms)"
+else fail "exit $rc after ${ms} ms, '$out'"; fi
+RULES=$REPO/extras/udev/90-luks-fetch-cache.rules
+if udevadm verify --help >/dev/null 2>&1; then
+    if udevadm verify "$RULES" >/dev/null 2>&1; then pass "udev accepts the rule"; else fail "udevadm verify: $(udevadm verify "$RULES" 2>&1 | head -2)"; fi
+else echo "  SKIP: no udevadm verify here"; fi
+if grep -q 'restart luks-fetch-cache.service' "$RULES" && [ -e "$REPO/extras/systemd/luks-fetch-cache.service" ]; then pass "the rule restarts the service that is installed"; else fail "the rule and the service do not match"; fi
 
 echo
 echo "luks-fetch-cache-test: $PASS passed, $FAIL failed"

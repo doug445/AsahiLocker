@@ -29,13 +29,24 @@
 # AND prints to stdout so fastfetch can call it live. No key material is exposed
 # — only KDF / cipher metadata.
 CACHE="${LUKS_FETCH_CACHE:-/var/cache/luks-fetch.txt}"
-# fastfetch's `command` module treats its output as a single line, so an embedded
-# newline escapes the logo column and garbles every device after the first.
-# Instead fastfetch calls us once per line ($1 = 1-based line number) and we print
-# only that line; asking for a line that doesn't exist prints nothing, which makes
-# fastfetch skip that module entirely. With no argument the whole block is printed.
+# fastfetch's `command` module shows one line, unless it has "splitLines": true
+# (fastfetch 2.56 and later), and prints its key in front of every line. So the
+# config calls this twice: "luks-fetch-cache 1" under the real key, and
+# "luks-fetch-cache 2-" with splitLines under a blank one, for all the others,
+# however many there are. An older fastfetch needs one module per line number.
+# Asking for lines that do not exist prints nothing, and fastfetch skips the
+# module. Without an argument the whole block is printed.
 LINE="${1:-}"
-MAXAGE=1800    # seconds — reuse a fresh cache instead of re-dumping every header per line
+case "$LINE" in
+  "")                   SEL=p ;;
+  0*|*[!0-9-]*|-*|*-?*) echo "usage: luks-fetch-cache [N | N-]   (line N, or line N and all after it)" >&2; exit 2 ;;
+  *-)                   SEL="${LINE%-},\$p" ;;
+  *)                    SEL="${LINE}p" ;;
+esac
+# Without root the cache is all there is, whatever its age: udev has it renewed at
+# every change (90-luks-fetch-cache.rules). Root scans; MAXAGE only lets the calls
+# fastfetch makes at the same moment share one scan.
+MAXAGE=5       # seconds
 LOCK=/run/luks-fetch-cache.lock
 LOCKWAIT=3     # seconds — keep below fastfetch's 5 s command timeout
 # LUKS UUIDs of volumes that GRUB itself must unlock (as opposed to the initramfs).
@@ -69,6 +80,8 @@ GRUB_UUIDS="${GRUB_UUIDS:- }"
 #           cursor move), else the visible width of key + separator
 #   SLOTS   how many modules call this script -- how many lines fastfetch will
 #           ask for. With more volumes than slots, the last slot says so.
+#           0 = no limit: a module asks for "N-", or splits the whole block
+#           (then every line gets the key, and none is indented).
 #
 # The config is the calling user's: $SUDO_USER's when fastfetch went through
 # sudo, else $HOME's, else the system one. Overrides: LUKS_FETCH_CONFIG=<file>,
@@ -122,7 +135,12 @@ first = mods[0]
 key = str(first.get("key", "Command"))
 kw = first.get("keyWidth", gkw)
 pad = int(kw) if isinstance(kw, (int, float)) and kw > 0 else len(key) + len(sep)
-print(pad, len(mods))
+slots = len(mods)
+if any(re.search(re.escape(me) + r"[\"']?\s+\d+-", str(m.get("text", ""))) for m in mods):
+    slots = 0
+elif first.get("splitLines") and not re.search(re.escape(me) + r"[\"']?\s+\d", str(first.get("text", ""))):
+    pad = slots = 0
+print(pad, slots)
 PYEOF
   )
   [ -n "$got" ] || return 0
@@ -150,14 +168,16 @@ layout() {
       }
     }'
 }
-# Print either the whole block or just line $LINE of it.
-emit() { if [ -n "$LINE" ]; then printf '%s\n' "$1" | layout | sed -n "${LINE}p"; else printf '%s\n' "$1" | layout; fi; }
+# Print the whole block, or the lines asked for.
+emit() { printf '%s\n' "$1" | layout | sed -n "$SEL"; }
 
 fresh_cache() {
   [ -r "$CACHE" ] || return 1
   local age; age=$(( $(date +%s) - $(stat -c %Y "$CACHE" 2>/dev/null || echo 0) ))
   [ "$age" -ge 0 ] && [ "$age" -lt "$MAXAGE" ]
 }
+
+if [ "$(id -u)" -ne 0 ] && [ -s "$CACHE" ] && [ -r "$CACHE" ]; then emit "$(cat "$CACHE")"; exit 0; fi
 
 # fastfetch runs its command modules concurrently, so all the per-line calls fire
 # at once and would each do a full blkid/luksDump sweep. Serialize on a lock: the
@@ -247,14 +267,9 @@ done
 } 9>&-
 if [ -z "$out" ]; then
   # An empty sweep is not evidence of an unencrypted machine when this ran
-  # unprivileged: luksDump needs root and fastfetch does not have it, and
-  # after a suspend the timer's monotonic clock can leave the cache past
-  # MAXAGE for up to a whole period. The cache on disk was written by root and
-  # is still right; show it rather than announce "no encrypted volumes" on an
-  # encrypted box. Root with genuinely nothing to report still writes that.
+  # unprivileged and there is no cache: luksDump needs root.
   if [ "$(id -u)" -ne 0 ]; then
-    [ -s "$CACHE" ] && { emit "$(cat "$CACHE")"; exit 0; }
-    emit "(no cache yet -- run once as root, or enable luks-fetch-cache.timer)"; exit 0
+    emit "(no cache yet -- run once as root, or install it with extras/install.sh)"; exit 0
   fi
   out="(no encrypted volumes detected)"
 fi

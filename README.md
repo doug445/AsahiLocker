@@ -96,7 +96,7 @@ FAQ](docs/FAQ.md#why-is-boot-left-unencrypted) has the measurements.
   `luksFormat` on the same Mac (on a Mac with 8 GB, 2 GiB x 8 by default:
   twice the work). Measured on your machine, enforced at run
   time. No profile, flag or code path goes below stock, and none uses pbkdf2.
-- **Tested where you can check it.** Eleven test suites, 341 checks, run on
+- **Tested where you can check it.** Eleven test suites, 349 checks, run on
   every push on GitHub's runners, the core of them on aarch64: the real
   encrypt, hard-kill, repair and resume sequence against a loop device, the
   partition menus on a two-install disk, a root that spans two partitions, the
@@ -298,7 +298,7 @@ Full walkthrough: **[docs/INSTALL.md](docs/INSTALL.md)**
 ## Tested
 
 **On every push**, on GitHub's runners ([CI](https://github.com/doug445/AsahiLocker/actions/workflows/lint.yml)),
-eleven suites, 341 checks; the loop-device ones on aarch64:
+eleven suites, 349 checks; the loop-device ones on aarch64:
 
 | Suite | What it proves |
 |---|---|
@@ -311,7 +311,7 @@ eleven suites, 341 checks; the loop-device ones on aarch64:
 | [`deploy-checks-test.sh`](tests/deploy-checks-test.sh) | The default KDF per Mac, the plain-swap check, the lower-case typed words, the USB-C drivers in every initramfs, the unlock arguments of other LUKS volumes left in place |
 | [`cli-smoke-test.sh`](tests/cli-smoke-test.sh), [`uboot-efivar-test.sh`](tests/uboot-efivar-test.sh) | Every script's command line; the U-Boot variable-file editor |
 | [`man-test.sh`](tests/man-test.sh) | A man page for every command, with every option it accepts; clean in `groff`; installed and removed by the installers |
-| [`luks-fetch-cache-test.sh`](tests/luks-fetch-cache-test.sh) | The fastfetch readout never reads an optical drive, and never waits long behind a run that is stuck |
+| [`luks-fetch-cache-test.sh`](tests/luks-fetch-cache-test.sh) | The fastfetch readout never reads an optical drive, never waits long behind a run that is stuck, and shows every volume, however many there are |
 
 **Every release since 2.1.0**, end to end in a KVM guest running the official
 Fedora Asahi Remix image: RAM rescue, encrypt, the 12-point gate, an encrypted

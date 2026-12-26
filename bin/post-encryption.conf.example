@@ -29,7 +29,6 @@ RESTORE_SPLASH=1
 # array empty.
 EXTRA_UNITS=()
 # EXTRA_UNITS=(
-#   luks-fetch-cache.timer        # extras/ — disk-encryption status for fastfetch
 #   borg-backup.timer
 #   trim-on-mount.path
 # )

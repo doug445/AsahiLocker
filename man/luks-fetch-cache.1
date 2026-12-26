@@ -5,7 +5,7 @@
 .SH NAME
 luks\-fetch\-cache \- show how every LUKS and BitLocker volume is encrypted, for fastfetch
 .SH SYNOPSIS
-\fBluks\-fetch\-cache\fR [\fILINE\fR]
+\fBluks\-fetch\-cache\fR [\fIN\fR | \fIN\fR\fB\-\fR]
 .SH DESCRIPTION
 \fBluks\-fetch\-cache\fR prints one line for each encrypted volume that is attached:
 .PP
@@ -16,12 +16,15 @@ sdc2       BitLocker v2 AES\-256 XTS, 476.9 GiB, recovery+passphrase
 .EE
 .RE
 .PP
-With \fILINE\fR it prints only the line with that number, or nothing if there is none.
-\fBfastfetch\fR(1) needs it that way, because it shows a single line for each module.
+With \fIN\fR it prints only line \fIN\fR, and with \fIN\fR\fB\-\fR line \fIN\fR and
+all after it; nothing if there is none. \fBfastfetch\fR(1) needs the lines apart,
+because the first one goes under a different key.
 .PP
-Only root can read the headers. Without root, the lines come from a cache that
-\fBluks\-fetch\-cache.timer\fR renews every 15 minutes. Only public details of the
-header are read and shown, never a key.
+Only root can read the headers. Without root, the lines come from a cache. A udev
+rule has it renewed by \fBluks\-fetch\-cache.service\fR at every boot and whenever a
+drive or partition is attached, removed or changed, a new passphrase or KDF
+included; it takes about a second. Only public details of the header are read and
+shown, never a key.
 .PP
 Optical drives are not read, because some USB sticks and card readers have a fake
 one that does not answer. If another run is stuck, \fBluks\-fetch\-cache\fR waits 3
@@ -34,18 +37,21 @@ sudo ./extras/install.sh \-\-uninstall
 .EE
 .RE
 .PP
-Then add as many lines as you have volumes to the modules in
-\fI~/.config/fastfetch/config.jsonc\fR:
+Then add two modules to \fI~/.config/fastfetch/config.jsonc\fR. The second one shows
+every volume after the first, however many there are:
 .PP
 .RS 4
 .EX
 { "type": "command", "key": "Disk Encryption", "text": "luks\-fetch\-cache 1" },
-{ "type": "command", "key": " ",               "text": "luks\-fetch\-cache 2" }
+{ "type": "command", "key": " ", "splitLines": true, "text": "luks\-fetch\-cache 2\-" }
 .EE
 .RE
 .PP
-The lines after the first are indented to match the key you choose. If there are
-more volumes than modules, the last line ends with \fB(+\fR\fIN\fR\fB more)\fR.
+The lines after the first are indented to match the key you choose.
+.PP
+\fBsplitLines\fR needs fastfetch 2.56 or later. With an older one, add a module for
+each line: \fBluks\-fetch\-cache 2\fR, \fBluks\-fetch\-cache 3\fR and so on. If there are
+more volumes than modules, the last line then ends with \fB(+\fR\fIN\fR\fB more)\fR.
 .SH ENVIRONMENT
 .TP
 \fBLUKS_FETCH_CONFIG\fR
@@ -56,7 +62,7 @@ else the one in \fI/etc/fastfetch\fR.
 How many columns to indent the lines after the first.
 .TP
 \fBLUKS_FETCH_SLOTS\fR
-How many lines there is room for.
+How many lines there is room for; 0 for no limit.
 .TP
 \fBLUKS_FETCH_CACHE\fR
 The cache file.
@@ -68,8 +74,11 @@ They are marked \fB(GRUB boot)\fR.
 .TP
 \fI/var/cache/luks\-fetch.txt\fR
 the cache
+.TP
+\fI/etc/udev/rules.d/90\-luks\-fetch\-cache.rules\fR
+the rule that has it renewed
 .SH EXIT STATUS
-Always 0.
+0, or 2 for an argument it does not know.
 .SH REPORTING BUGS
 https://github.com/doug445/AsahiLocker/issues
 .SH SEE ALSO

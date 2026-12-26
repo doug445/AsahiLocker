@@ -1,11 +1,15 @@
 [Unit]
 Description=Cache LUKS keyslot params for fastfetch
 After=local-fs.target
+# Every udev event restarts this, and a boot has dozens of them.
+StartLimitIntervalSec=0
 
 [Service]
 Type=oneshot
+# Let a burst of events end: each one starts this wait anew.
+ExecStartPre=/usr/bin/sleep 0.5
 ExecStart=/usr/local/bin/luks-fetch-cache
+TimeoutStartSec=60
 
-# No [Install] section on purpose: this unit is driven by luks-fetch-cache.timer
-# (whose OnBootSec covers the boot-time run). Enabling the service directly as
-# well would run the sweep twice at every boot.
+# No [Install] section on purpose: /etc/udev/rules.d/90-luks-fetch-cache.rules
+# starts this, at boot (when udev announces every drive) and at every change.

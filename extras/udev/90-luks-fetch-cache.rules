@@ -1,0 +1,8 @@
+# Renew the disk-encryption readout for fastfetch whenever a drive or partition
+# comes, goes or changes. udev also sends "change" when a program that had a
+# device open for writing closes it, so a new passphrase or KDF is seen as well.
+# The scan itself only reads, and so causes no event.
+# "restart", not "start": a start during a scan would be merged with it, and what
+# has just changed could be missed. The service waits half a second first, so a
+# burst of events (every boot has one) ends in a single scan.
+SUBSYSTEM=="block", ACTION=="add|change|remove", KERNEL!="zram*|ram*|sr*", RUN+="/usr/bin/systemctl --no-block restart luks-fetch-cache.service"
