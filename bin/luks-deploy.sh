@@ -100,7 +100,7 @@ for arg in "$@"; do
         --list|-l)
             exec "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/luks-mount.sh" list ;;
         -h|--help)
-            sed -n '/^# The short way/,/^# and the passphrase itself\./p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
+            sed -n '/^# The short way/,/^# Lock check, cryptsetup/p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
             echo "Also: --dry-run (preview, changes nothing). Everything else is a LUKS_* environment"
             echo "variable; see the header of this script."
             exit 0 ;;
