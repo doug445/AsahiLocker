@@ -1,0 +1,61 @@
+.\" AsahiLocker - https://github.com/doug445/AsahiLocker
+.\" Copyright (c) 2026 William MacKinnon <spilled-bowline0j@icloud.com>
+.\" SPDX-License-Identifier: MIT
+.TH LUKS\-TUNE.SH 8 2026-12-25 "AsahiLocker" "AsahiLocker Manual"
+.SH NAME
+luks\-tune.sh \- change the argon2id cost of a LUKS2 keyslot
+.SH SYNOPSIS
+\fBsudo luks\-tune.sh\fR [\fB\-\-dry\-run\fR]
+.br
+\fBluks\-tune.sh \-\-help\fR
+.SH DESCRIPTION
+\fBluks\-tune.sh\fR shows the keyslots of the LUKS2 volumes on this Mac and gives one
+of them a new argon2id cost. It works in menus: choose a volume, a keyslot, and
+a tier. Before anything is written it shows the old and the new parameters, and
+an estimate of the time to unlock.
+.PP
+The tiers are \fBparanoid\fR (4 GiB of memory, 12 iterations), \fBaggressive\fR (4 GiB,
+10), \fBmoderate\fR (2 GiB, 8), \fBfast\fR (1 GiB, 9), and \fBcustom\fR.
+.PP
+It only makes a keyslot stronger. Refused are anything below \fBfast\fR, and
+anything cheaper than what an argon2id keyslot has now. A keyslot that still
+uses pbkdf2 can be converted to argon2id.
+.PP
+The passphrase stays the same, no keyslot is added or removed, and your data is
+not touched. \fBcryptsetup\fR(8) asks for the passphrase itself; this script never
+sees it. The hash of the volume-key digest cannot be changed this way.
+.PP
+It needs \fBdialog\fR(1) or \fBwhiptail\fR(1).
+.SH OPTIONS
+.TP
+\fB\-\-dry\-run\fR
+Show the command that would run, and change nothing.
+.TP
+\fB\-\-help\fR, \fB\-h\fR
+Print a help text. Needs no root.
+.SH EXIT STATUS
+.TP
+0
+The keyslot was changed, or you cancelled.
+.TP
+1
+An error, or a choice that was refused. The keyslot is unchanged.
+.TP
+2
+Unknown option.
+.SH FILES
+.TP
+\fI/root/luks\-header\-<UUID>\-<time>.bin\fR
+The header as it was before the change. Keep it until the Mac has started once
+with the new parameters, and then delete it: it opens at the old, lower cost.
+.SH NOTES
+The copy in \fI/boot/luks\-header\-backup.img\fR is out of date after a change.
+\fBsave\-luks\-recovery\-bundle.sh\fR(8) brings it up to date.
+.PP
+The memory must be free in the initramfs at every boot. On a Mac with 8 GB of
+RAM, 2 GiB is the sensible limit.
+.SH REPORTING BUGS
+https://github.com/doug445/AsahiLocker/issues
+.SH SEE ALSO
+\fBasahilocker\fR(8), \fBluks\-deploy.sh\fR(8), \fBsave\-luks\-recovery\-bundle.sh\fR(8),
+\fBcryptsetup\-luksConvertKey\fR(8)

@@ -77,6 +77,7 @@ if [ "${1:-}" = "--uninstall" ]; then
     fi
     "$RM" -f "$UNIT" "$TOOL" "$AUTOSTART" "$KHOOK" "$DNFHOOK" /run/asahilocker/boot-tripwire.verified
     "$RM" -rf "$STATE"
+    [ ! -x "$HERE/../../man/install.sh" ] || "$HERE/../../man/install.sh" --uninstall boot-tripwire
     "$SYSTEMCTL" daemon-reload
     ok "boot tripwire removed"
     exit 0
@@ -86,6 +87,9 @@ echo -e "${B}Installing the AsahiLocker boot tripwire...${N}"
 mountpoint -q /boot || { err "/boot is not a mounted filesystem here; there is nothing to watch."; exit 1; }
 "$CP" -f "$HERE/asahilocker-boot-tripwire" "$TOOL" && "$CHMOD" 0755 "$TOOL" \
     && ok "installed $TOOL" || { err "could not install $TOOL"; exit 1; }
+if [ ! -x "$HERE/../../man/install.sh" ] || ! "$HERE/../../man/install.sh" boot-tripwire; then
+    warn "the man page was not installed"
+fi
 "$CP" -f "$HERE/asahilocker-boot-tripwire.service" "$UNIT" && ok "installed $UNIT"
 "$MKDIR" -p "${AUTOSTART%/*}"
 "$CP" -f "$HERE/asahilocker-boot-tripwire.desktop" "$AUTOSTART" && "$CHMOD" 0644 "$AUTOSTART" \

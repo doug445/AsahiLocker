@@ -1,0 +1,184 @@
+.\" AsahiLocker - https://github.com/doug445/AsahiLocker
+.\" Copyright (c) 2026 William MacKinnon <spilled-bowline0j@icloud.com>
+.\" SPDX-License-Identifier: MIT
+.TH LUKS\-DEPLOY.SH 8 2026-12-25 "AsahiLocker" "AsahiLocker Manual"
+.SH NAME
+luks\-deploy.sh \- encrypt the btrfs root of a Fedora Asahi install in place with LUKS2
+.SH SYNOPSIS
+\fBsudo luks\-deploy.sh\fR [\fIROOT\fR] [\fB\-\-defaults\fR] [\fB\-\-dry\-run\fR]
+.br
+\fBsudo luks\-deploy.sh \-\-list\fR
+.br
+\fBluks\-deploy.sh \-\-help\fR
+.SH DESCRIPTION
+\fBluks\-deploy.sh\fR encrypts the root partition of a Fedora Asahi Remix install
+where it is, and changes its boot configuration so that it asks for the
+passphrase and starts. \fBIt rewrites every block of that partition: have a
+backup first.\fR
+.PP
+It cannot encrypt the system it is running from, and refuses to. Run it from
+the RAM rescue (\fBram\-rescue.sh\fR(8), where the command is \fBasahilocker\fR), from
+a Fedora Asahi live USB, or from a second Asahi install on the same Mac.
+.PP
+\fIROOT\fR is the root partition to encrypt, such as \fI/dev/nvme0n1p6\fR. Its
+\fI/boot\fR and EFI partitions are then taken from the install's own
+\fI/etc/fstab\fR. Without \fIROOT\fR, menus ask for all three.
+.PP
+The run has these steps:
+.IP \(bu 2
+check the filesystem, the power supply, the room on the disk and on \fI/boot\fR,
+and that the partitions belong together;
+.IP \(bu 2
+make the btrfs 32 MiB smaller for the LUKS2 header, and encrypt the partition;
+.IP \(bu 2
+offer a recovery key in a second keyslot, and back up the header;
+.IP \(bu 2
+change \fIcrypttab\fR, \fIfstab\fR, the kernel command line, the boot entries and
+GRUB's configuration, and rebuild every initramfs;
+.IP \(bu 2
+check all of it. If one of the 12 checks fails, it says so and exits with 1: do
+not reboot then.
+.SS If it is interrupted
+Run the same command again. A half-finished encryption is found by its header
+and resumed. If the encryption was complete but the configuration was not,
+only the configuration is done again.
+.SS What it asks
+Nothing on the target is changed before you type \fBencrypt\fR. The words to type are in lower
+case, so that Caps Lock is not left on for the passphrase; only the \fBYES\fR that
+\fBcryptsetup\fR(8) asks for is in capitals. \fIdocs/INSTALL.md\fR explains every
+question.
+.SH OPTIONS
+.TP
+\fB\-\-defaults\fR, \fB\-y\fR
+Take the recommended answer wherever there is one: check the btrfs, use the
+default KDF profile, enrol a recovery key. You still type \fBencrypt\fR, confirm
+that Caps Lock is off, and choose the passphrase.
+.TP
+\fB\-\-dry\-run\fR
+Do everything that only reads, print the plan, and stop. Nothing on the target
+is changed; the log and the copy of its configuration are written next to the
+script. For an install that is already encrypted it asks for the passphrase,
+to look inside.
+.TP
+\fB\-\-list\fR, \fB\-l\fR
+List the installs on this Mac and whether they are encrypted, as
+\fBluks\-mount.sh list\fR does.
+.TP
+\fB\-\-help\fR, \fB\-h\fR
+Print a short help. Needs no root.
+.SH KDF PROFILES
+argon2id is computed at every boot, so its cost is also the time you wait there.
+The menu shows an estimate for your Mac.
+.TP
+\fBaggressive\fR
+4 GiB of memory, 10 iterations. The default.
+.TP
+\fBmoderate\fR
+2 GiB, 8 iterations. The default on a Mac with 8 GB of RAM.
+.TP
+\fBfast\fR
+1 GiB, 9 iterations. The least that is accepted, and still not below what
+\fBcryptsetup\fR(8) itself would choose.
+.SH ENVIRONMENT
+With \fBsudo\fR(8), put a variable after \fBsudo\fR.
+.TP
+\fBLUKS_PROFILE\fR=\fBaggressive\fR|\fBmoderate\fR|\fBfast\fR
+Choose the KDF profile without the menu.
+.TP
+\fBLUKS_PBKDF_MEMORY\fR, \fBLUKS_PBKDF_ITER\fR, \fBLUKS_PBKDF_PARALLEL\fR
+Set the memory (in KiB), the iterations and the threads yourself. Anything
+weaker than \fBfast\fR is refused.
+.TP
+\fBLUKS_RECOVERY_KEY\fR=\fByes\fR|\fBno\fR
+Enrol a recovery key, or do not, without asking.
+.TP
+\fBLUKS_PASSPHRASE_FILE\fR=\fIFILE\fR
+Read the passphrase from \fIFILE\fR. Every byte counts, a newline at the end too.
+The file is not deleted.
+.TP
+\fBLUKS_TARGET_ROOT\fR, \fBLUKS_TARGET_BOOT\fR, \fBLUKS_TARGET_EFI\fR
+Name the partitions without the menus. They are checked all the same.
+.TP
+\fBLUKS_MAPPER_NAME\fR=\fINAME\fR
+The name of the open volume in \fI/dev/mapper\fR. Default: \fBfedora_crypt\fR.
+.TP
+\fBLUKS_KEEP_SPLASH\fR=\fB1\fR
+Leave \fBrhgb quiet\fR on the kernel command line. By default they are taken off, so
+that the first passphrase prompt is visible, and
+\fBpost\-encryption\-setup.sh\fR(8) puts them back.
+.TP
+\fBLUKS_SECTOR_SIZE\fR=\fB512\fR|\fB1024\fR|\fB2048\fR|\fB4096\fR
+The encryption sector size. Default: 4096 if the filesystem allows it, else 512.
+.TP
+\fBLUKS_ALIGN_PARTITION\fR=\fByes\fR|\fBno\fR
+What to do if the size of the partition is not a multiple of the sector size:
+move its end down by the few bytes, or use 512-byte sectors. Asked if unset.
+.TP
+\fBLUKS_ACK_SIBLING\fR=\fB1\fR
+When running from a second install, skip the question whether the two are the
+right way round.
+.TP
+\fBLUKS_DRY_RUN\fR=\fB1\fR
+The same as \fB\-\-dry\-run\fR.
+.TP
+\fBLUKS_SKIP_VERSION_CHECK\fR=\fB1\fR
+Go on with a cryptsetup older than 2.4. Not recommended.
+.SH FILES
+Next to the script:
+.TP
+\fIluks\-deploy\-<time>.log\fR
+the full log
+.TP
+\fIpre\-luks\-state\-<time>/\fR
+the configuration as it was, the header backup, and \fIrecovery\-key.txt\fR if a
+recovery key was enrolled. \fBMove the key to a safe place off this Mac.\fR
+.PP
+On the encrypted system:
+.TP
+\fI/boot/luks\-header\-backup.img\fR
+a backup of the LUKS header
+.TP
+\fI/boot/luks\-deploy.log\fR
+a copy of the log
+.TP
+\fI/etc/fstab.pre\-luks\fR, \fI/etc/default/grub.pre\-luks\fR, \fI/etc/kernel/cmdline.pre\-luks\fR
+the files as they were
+.TP
+\fI/etc/dracut.conf.d/99\-luks.conf\fR
+what every initramfs needs to unlock the root
+.TP
+\fI/root/asahilocker\-pre\-luks\-state\-<time>/\fR
+a copy of \fIpre\-luks\-state\-<time>/\fR, if the script ran from the RAM rescue or
+from a second install
+.SH EXIT STATUS
+.TP
+0
+Encrypted, configured and checked; or the dry run, the list or the help is done.
+.TP
+1
+Stopped. The last lines say whether anything was changed, and what to do.
+.SH EXAMPLES
+See what it would do, and then do it:
+.PP
+.RS 4
+.EX
+sudo ./bin/luks\-deploy.sh \-\-list
+sudo ./bin/luks\-deploy.sh /dev/nvme0n1p6 \-\-dry\-run
+sudo ./bin/luks\-deploy.sh /dev/nvme0n1p6 \-\-defaults
+.EE
+.RE
+.PP
+Choose the profile on the command line:
+.PP
+.RS 4
+.EX
+sudo LUKS_PROFILE=moderate ./bin/luks\-deploy.sh /dev/nvme0n1p6
+.EE
+.RE
+.SH REPORTING BUGS
+https://github.com/doug445/AsahiLocker/issues
+.SH SEE ALSO
+\fBasahilocker\fR(8), \fBram\-rescue.sh\fR(8), \fBpost\-encryption\-setup.sh\fR(8),
+\fBluks\-mount.sh\fR(8), \fBluks\-tune.sh\fR(8), \fBcryptsetup\-reencrypt\fR(8)
+.PP
+\fIdocs/INSTALL.md\fR, \fIdocs/RECOVERY.md\fR and \fIdocs/FLEET.md\fR in the repository

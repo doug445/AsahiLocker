@@ -1,0 +1,55 @@
+.\" AsahiLocker - https://github.com/doug445/AsahiLocker
+.\" Copyright (c) 2026 William MacKinnon <spilled-bowline0j@icloud.com>
+.\" SPDX-License-Identifier: MIT
+.TH CLEAN\-STALE\-EFI\-ENTRIES.SH 8 2026-12-25 "AsahiLocker" "AsahiLocker Manual"
+.SH NAME
+clean\-stale\-efi\-entries.sh \- delete boot entries of drives that are no longer attached
+.SH SYNOPSIS
+\fBsudo clean\-stale\-efi\-entries.sh\fR
+.br
+\fBclean\-stale\-efi\-entries.service\fR
+.SH DESCRIPTION
+U-Boot adds a boot entry for every bootable USB drive it sees, and keeps it when
+the drive is gone. The entries then cause "can't find boot" messages at every
+start.
+.PP
+\fBclean\-stale\-efi\-entries.sh\fR deletes the entries that name a GPT partition which is
+not attached. systemd runs it at every boot. All other entries stay. A drive
+that is unplugged at that moment loses its entry; U-Boot adds it again when it
+next sees the drive.
+.PP
+On a Mac the entries are in the file \fIubootefi.var\fR on the EFI partition, and
+\fBuboot\-efivar.py\fR(8) deletes them there. \fBefibootmgr\fR(8) alone cannot: it changes
+only a copy in memory, which is lost at the next boot. It is run as well, so that
+the running system shows the same entries. On other UEFI firmware
+\fBefibootmgr\fR(8) does all the work.
+.PP
+It takes no options. To see first what would be deleted, use
+\fBuboot\-efivar.py stale\fR.
+.SH INSTALLATION
+It comes with the boot guards:
+.PP
+.RS 4
+.EX
+sudo ./boot\-guards/install.sh
+sudo ./boot\-guards/install.sh \-\-uninstall
+.EE
+.RE
+.SH FILES
+.TP
+\fI/boot/efi/ubootefi.var\fR
+U-Boot's EFI variables. Before a change, the file is copied to
+\fIubootefi.var.bak\-<time>\fR.
+.SH EXAMPLES
+See what was deleted:
+.PP
+.RS 4
+.EX
+journalctl \-t clean\-stale\-efi
+.EE
+.RE
+.SH REPORTING BUGS
+https://github.com/doug445/AsahiLocker/issues
+.SH SEE ALSO
+\fBasahilocker\fR(8), \fBuboot\-efivar.py\fR(8), \fBrestore\-esp\-grub\-stub.sh\fR(8),
+\fBefibootmgr\fR(8)

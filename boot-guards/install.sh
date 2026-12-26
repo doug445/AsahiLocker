@@ -102,6 +102,7 @@ if [ "${1:-}" = "--uninstall" ]; then
     done
     "$RM" -rf "$UNITS/esp-grub-stub-guard.service.d" "$UNITS/esp-grub-stub-guard.path.d"
     "$RM" -f "$SBIN/restore-esp-grub-stub.sh" "$SBIN/clean-stale-efi-entries.sh" "$SBIN/esp-grub-stub-rebaseline" "$SBIN/uboot-efivar.py"
+    [ ! -x "$HERE/../man/install.sh" ] || "$HERE/../man/install.sh" --uninstall boot-guards
     "$SYSTEMCTL" daemon-reload
     ok "boot guards removed (baseline files in /root left in place)"
     exit 0
@@ -118,6 +119,11 @@ for s in restore-esp-grub-stub.sh clean-stale-efi-entries.sh esp-grub-stub-rebas
     "$CP" -f "$HERE/bin/$s" "$SBIN/$s" && "$CHMOD" 0755 "$SBIN/$s" \
         && ok "installed $SBIN/$s" || { err "could not install $s"; exit 1; }
 done
+
+# The pages are a convenience: without them the guards work all the same.
+if [ ! -x "$HERE/../man/install.sh" ] || ! "$HERE/../man/install.sh" boot-guards; then
+    warn "the man pages were not installed"
+fi
 
 # ─── 2. Baseline the ESP stub FROM THIS MACHINE ─────────────────────────────
 # The stub embeds this box's own /boot filesystem UUID, so it is recorded here

@@ -1,0 +1,74 @@
+.\" AsahiLocker - https://github.com/doug445/AsahiLocker
+.\" Copyright (c) 2026 William MacKinnon <spilled-bowline0j@icloud.com>
+.\" SPDX-License-Identifier: MIT
+.TH RESTORE\-ESP\-GRUB\-STUB.SH 8 2026-12-25 "AsahiLocker" "AsahiLocker Manual"
+.SH NAME
+restore\-esp\-grub\-stub.sh \- put the GRUB stub on the EFI partition back when it is overwritten
+.SH SYNOPSIS
+\fBsudo restore\-esp\-grub\-stub.sh\fR
+.br
+\fBesp\-grub\-stub\-guard.path\fR, \fBesp\-grub\-stub\-guard.service\fR
+.SH DESCRIPTION
+On Fedora Asahi Remix, \fI/boot/efi/EFI/fedora/grub.cfg\fR is a stub of a few lines
+that finds \fI/boot\fR and loads the real configuration from there. A
+\fBgrub2\-mkconfig\fR(8) that is told to write to that path replaces the stub with a
+full configuration, and the Mac then stops at a GRUB rescue prompt.
+.PP
+\fBrestore\-esp\-grub\-stub.sh\fR compares the stub with the copy recorded when the boot
+guards were installed. systemd runs it as soon as something is written to the
+stub's directory, and once at every boot. You do not need to run it yourself.
+.PP
+If the stub is no longer the recorded one:
+.IP \(bu 2
+A stub that loads the configuration from this system's \fI/boot\fR is kept, and
+recorded. That is what you get when you move \fI/boot\fR and change the stub to
+match.
+.IP \(bu 2
+Anything else is replaced by the recorded stub. What was there is kept beside it.
+.IP \(bu 2
+If the recorded stub names a filesystem that this Mac no longer has, nothing is
+changed and the service fails, so that \fBsystemctl \-\-failed\fR shows it.
+.PP
+It takes no options. To put another stub in place, use
+\fBesp\-grub\-stub\-rebaseline\fR(8).
+.SH INSTALLATION
+.RS 4
+.EX
+sudo ./boot\-guards/install.sh
+sudo ./boot\-guards/install.sh \-\-uninstall
+.EE
+.RE
+.PP
+The installer records the stub that is in place, and also installs
+\fBclean\-stale\-efi\-entries.sh\fR(8). Run it again after an update of AsahiLocker.
+.SH EXIT STATUS
+.TP
+0
+The stub is right, or was put right.
+.TP
+1
+The stub is wrong and could not be put right, or there is no recorded copy.
+.SH FILES
+.TP
+\fI/root/grub\-esp\-stub.cfg.known\-good\fR
+the recorded stub. The one recorded before it has \fI.prev\fR added.
+.TP
+\fI/root/grub\-esp\-stub.sha512\fR
+its checksum
+.TP
+\fI/boot/efi/EFI/fedora/grub.cfg.broken.<time>\fR
+what was replaced. The five newest are kept.
+.SH EXAMPLES
+See what the guard has done, and whether it is on:
+.PP
+.RS 4
+.EX
+journalctl \-t esp\-grub\-stub\-guard
+systemctl status esp\-grub\-stub\-guard.path
+.EE
+.RE
+.SH REPORTING BUGS
+https://github.com/doug445/AsahiLocker/issues
+.SH SEE ALSO
+\fBasahilocker\fR(8), \fBesp\-grub\-stub\-rebaseline\fR(8), \fBclean\-stale\-efi\-entries.sh\fR(8),
+\fBsystemd.path\fR(5)

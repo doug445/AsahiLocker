@@ -53,6 +53,7 @@ set -euo pipefail
 
 NAME="asahi-kbd-backlight"
 SRC="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/dracut/90${NAME}"
+MAN_INSTALL="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../../man/install.sh"
 MOD_DEST="/usr/lib/dracut/modules.d/90${NAME}"
 CONF_DEST="/etc/dracut.conf.d/90-${NAME}.conf"
 RULE="90-${NAME}.rules"
@@ -216,6 +217,9 @@ install)
         "$NAME" "$NAME" > "$CONF_DEST"
     /usr/bin/chmod 644 "$CONF_DEST"
     ok "installed $CONF_DEST"
+    if [[ ! -x $MAN_INSTALL ]] || ! "$MAN_INSTALL" kbd-backlight; then
+        warn "the man page was not installed"
+    fi
 
     rebuild || die "one or more initramfs rebuilds failed — see above."
     k=$(uname -r)
@@ -242,6 +246,7 @@ uninstall)
     /usr/bin/rm -rf -- "$MOD_DEST"
     /usr/bin/rm -f  -- "$CONF_DEST"
     ok "removed $MOD_DEST and $CONF_DEST"
+    if [[ -x $MAN_INSTALL ]]; then "$MAN_INSTALL" --uninstall kbd-backlight || true; fi
     if [[ -f $ROOT_RULE ]]; then
         /usr/bin/rm -f -- "$ROOT_RULE"; udevadm control --reload; ok "removed $ROOT_RULE"
     fi

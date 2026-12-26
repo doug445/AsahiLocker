@@ -1,0 +1,109 @@
+.\" AsahiLocker - https://github.com/doug445/AsahiLocker
+.\" Copyright (c) 2026 William MacKinnon <spilled-bowline0j@icloud.com>
+.\" SPDX-License-Identifier: MIT
+.TH ASAHILOCKER\-BOOT\-TRIPWIRE 8 2026-12-25 "AsahiLocker" "AsahiLocker Manual"
+.SH NAME
+asahilocker\-boot\-tripwire \- report changes made to /boot while the Mac was off
+.SH SYNOPSIS
+\fBasahilocker\-boot\-tripwire status\fR
+.br
+\fBsudo asahilocker\-boot\-tripwire accept\fR|\fBcheck\fR|\fBrecord\fR
+.br
+\fBsudo asahilocker\-boot\-tripwire verify\fR \fIDIR\fR [\fIRECORD\fR]
+.SH DESCRIPTION
+\fI/boot\fR and the EFI partition are not encrypted. Someone who has the Mac to
+themselves could change the files there to capture the passphrase at the next
+boot. \fBasahilocker\-boot\-tripwire\fR does not prevent that. It tells you afterwards.
+.PP
+It keeps a checksum of every file on both partitions, on the encrypted root, and
+compares at every boot. A change is reported in the journal, in a notification
+at every login, and by \fBstatus\fR, until you accept it.
+.PP
+Updates are not reported. The record is renewed at every clean shutdown, after
+every kernel or m1n1 update, and after every \fBdnf\fR(8) transaction if the package
+\fBlibdnf5\-plugin\-actions\fR is installed. It is never renewed at a boot whose check
+found a change.
+.SH COMMANDS
+.TP
+\fBstatus\fR
+Show the alert, or say that there is none. Needs no root.
+.TP
+\fBaccept\fR
+The changes were yours: clear the alert and take a new record.
+.TP
+\fBcheck\fR
+Compare now. The service does this at boot. Used by hand on a running system, it
+also reports what you have changed yourself since the last record.
+.TP
+\fBrecord\fR
+Take a new record now. With \fB\-\-auto\fR \fIWHO\fR, which the update hooks use, only if
+the check of this boot was clean.
+.TP
+\fBverify\fR \fIDIR\fR [\fIRECORD\fR]
+From a live USB: compare the install that is mounted on \fIDIR\fR with its own record,
+or with a copy of the record that you kept elsewhere. This check does not
+depend on the system that may have been changed.
+.TP
+\fBnotify\fR
+Show a desktop notification if there is an alert. Run at login.
+.TP
+\fB\-\-help\fR, \fB\-h\fR
+Print a help text.
+.SH INSTALLATION
+.RS 4
+.EX
+sudo ./extras/boot\-tripwire/install.sh
+sudo ./extras/boot\-tripwire/install.sh \-\-uninstall
+.EE
+.RE
+.SH WHEN THERE IS AN ALERT
+First ask whether it was you. The RAM rescue, a live USB, another install on this
+Mac, or a crash right after an update all change \fI/boot\fR while this system is
+not running. If so, run \fBaccept\fR.
+.PP
+If nobody should have changed anything, treat the passphrase typed at that boot
+as known to someone else. \fIextras/README.md\fR says what to do.
+.SH EXIT STATUS
+.TP
+0
+Done. For \fBstatus\fR: no alert. For \fBverify\fR: no differences. \fBcheck\fR returns 0
+also when it finds a change.
+.TP
+1
+An error. For \fBstatus\fR: there is an alert.
+.TP
+2
+Wrong arguments. For \fBverify\fR: there are differences.
+.SH FILES
+.TP
+\fI/var/lib/asahilocker/boot\-tripwire/record\fR
+the record. Keep a copy off this Mac to use with \fBverify\fR.
+.TP
+\fI/var/lib/asahilocker/boot\-tripwire/ALERT\fR
+the changes that are not accepted yet
+.SH NOTES
+It cannot catch someone who knows that it is there: the changed files have run
+with the root unlocked, and could have covered their tracks.
+.PP
+Left out are files that change at every boot: \fIgrubenv\fR, \fIubootefi.var\fR, the
+folders macOS makes on the EFI partition, and a swap file.
+.SH EXAMPLES
+.RS 4
+.EX
+asahilocker\-boot\-tripwire status
+journalctl \-t asahilocker\-boot\-tripwire
+.EE
+.RE
+.PP
+From a live USB:
+.PP
+.RS 4
+.EX
+sudo ./bin/luks\-mount.sh mount \-\-ro /dev/nvme0n1p6
+sudo ./extras/boot\-tripwire/asahilocker\-boot\-tripwire verify /mnt
+.EE
+.RE
+.SH REPORTING BUGS
+https://github.com/doug445/AsahiLocker/issues
+.SH SEE ALSO
+\fBasahilocker\fR(8), \fBluks\-mount.sh\fR(8), \fBjournalctl\fR(1)

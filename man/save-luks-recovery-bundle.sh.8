@@ -1,0 +1,79 @@
+.\" AsahiLocker - https://github.com/doug445/AsahiLocker
+.\" Copyright (c) 2026 William MacKinnon <spilled-bowline0j@icloud.com>
+.\" SPDX-License-Identifier: MIT
+.TH SAVE\-LUKS\-RECOVERY\-BUNDLE.SH 8 2026-12-25 "AsahiLocker" "AsahiLocker Manual"
+.SH NAME
+save\-luks\-recovery\-bundle.sh \- save the LUKS headers and the boot configuration
+.SH SYNOPSIS
+\fBsudo save\-luks\-recovery\-bundle.sh\fR [\fB\-\-dry\-run\fR] [\fB\-\-no\-boot\-refresh\fR] [\fB\-\-target\fR \fIDIR\fR]
+.br
+\fBsave\-luks\-recovery\-bundle.sh \-\-help\fR
+.SH DESCRIPTION
+\fBsave\-luks\-recovery\-bundle.sh\fR collects what is needed to get back into this
+Mac's data when a LUKS header, a partition table or the boot configuration is
+lost. It writes a new directory with:
+.IP \(bu 2
+a backup of the header of every LUKS volume, checked after it was made;
+.IP \(bu 2
+the partition table of every disk that holds one;
+.IP \(bu 2
+\fIcrypttab\fR, \fIfstab\fR, the kernel command line, the boot entries, U-Boot's EFI
+variables, and the last log of \fBluks\-deploy.sh\fR(8);
+.IP \(bu 2
+checksums, and \fIREADME\-RECOVERY.txt\fR with the steps of a repair.
+.PP
+\fBThe bundle is written to the encrypted disk itself. Copy it off this Mac:\fR if
+the disk dies, so does the copy on it.
+.PP
+If \fI/boot/luks\-header\-backup.img\fR is older than the header in use, it is
+replaced, and the old one kept beside it.
+.PP
+Key files named in \fI/etc/crypttab\fR are listed but not copied: such a file is a
+key. Back it up yourself.
+.PP
+Without \fB\-\-target\fR it saves the system that is running, or, if that is not
+encrypted, the one mounted on \fI/mnt\fR.
+.SH OPTIONS
+.TP
+\fB\-\-dry\-run\fR
+List what would be saved, and write nothing.
+.TP
+\fB\-\-no\-boot\-refresh\fR
+Do not touch \fI/boot/luks\-header\-backup.img\fR.
+.TP
+\fB\-\-target\fR \fIDIR\fR
+Save the encrypted system that is mounted on \fIDIR\fR. The bundle is written into
+that system.
+.TP
+\fB\-\-help\fR, \fB\-h\fR
+Print a help text. Needs no root.
+.SH ENVIRONMENT
+.TP
+\fBLUKS_BUNDLE_DIR\fR
+Where to make the directory. Default: \fI/root\fR.
+.SH EXIT STATUS
+.TP
+0
+Every header was saved and checked.
+.TP
+1
+Something failed, or no encrypted system was found. A volume whose header could
+not be checked has no good backup in this bundle.
+.TP
+2
+Wrong options.
+.SH FILES
+.TP
+\fI/root/LUKS\-RECOVERY\-<host>\-<time>/\fR
+the bundle
+.SH SECURITY
+A header cannot be opened without a passphrase, but it accepts every passphrase
+that was valid when it was saved. After you change a passphrase, make a new
+bundle and destroy the old ones. Never attach a bundle to a bug report.
+.SH REPORTING BUGS
+https://github.com/doug445/AsahiLocker/issues
+.SH SEE ALSO
+\fBasahilocker\fR(8), \fBluks\-tune.sh\fR(8), \fBcryptsetup\-luksHeaderRestore\fR(8),
+\fBsfdisk\fR(8)
+.PP
+\fIdocs/RECOVERY.md\fR in the repository

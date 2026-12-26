@@ -1,0 +1,76 @@
+.\" AsahiLocker - https://github.com/doug445/AsahiLocker
+.\" Copyright (c) 2026 William MacKinnon <spilled-bowline0j@icloud.com>
+.\" SPDX-License-Identifier: MIT
+.TH UBOOT\-EFIVAR.PY 8 2026-12-25 "AsahiLocker" "AsahiLocker Manual"
+.SH NAME
+uboot\-efivar.py \- read and edit U-Boot's EFI variable file
+.SH SYNOPSIS
+\fBsudo uboot\-efivar.py\fR [\fB\-\-file\fR \fIPATH\fR] \fBlist\fR|\fBstale\fR|\fBcheck\fR
+.br
+\fBsudo uboot\-efivar.py\fR [\fB\-\-file\fR \fIPATH\fR] [\fB\-\-dry\-run\fR] \fBremove\fR \fINUMBER\fR...
+.br
+\fBsudo uboot\-efivar.py\fR [\fB\-\-file\fR \fIPATH\fR] [\fB\-\-dry\-run\fR] \fBprune\-stale\fR
+.SH DESCRIPTION
+On Apple Silicon the firmware that starts Linux is U-Boot. It keeps its EFI
+variables, the boot entries among them, in the file \fIubootefi.var\fR on the EFI
+partition. What \fBefibootmgr\fR(8) changes is only a copy in memory, and is lost at
+the next boot. \fBuboot\-efivar.py\fR edits the file.
+.PP
+Before each change the file is copied to \fIubootefi.var.bak\-<time>\fR in the same
+directory, and the new one is read back before it replaces the old.
+.SH COMMANDS
+.TP
+\fBlist\fR
+Show every variable. For a boot entry, also its name and whether its partition is
+attached.
+.TP
+\fBstale\fR
+Show the boot entries whose GPT partition is not attached.
+.TP
+\fBcheck\fR
+Check that the file can be read and that its checksum is right.
+.TP
+\fBremove\fR \fINUMBER\fR...
+Delete these boot entries, given in hexadecimal, such as \fB0006\fR, and take them
+out of the boot order.
+.TP
+\fBprune\-stale\fR
+Delete all the entries that \fBstale\fR shows.
+.SH OPTIONS
+.TP
+\fB\-\-file\fR \fIPATH\fR
+Use this file. Default: \fIubootefi.var\fR on the EFI partition.
+.TP
+\fB\-\-dry\-run\fR
+Say what would be deleted, and write nothing.
+.TP
+\fB\-\-help\fR, \fB\-h\fR
+Print a help text.
+.SH EXIT STATUS
+.TP
+0
+Done, or there was nothing to do.
+.TP
+2
+Wrong options or arguments.
+.TP
+3
+There is no \fIubootefi.var\fR on a mounted EFI partition.
+.TP
+4
+The file is damaged, or is not a U-Boot variable file.
+.SH NOTES
+If U-Boot cannot read the file, the Mac still starts: U-Boot then goes on without
+variables and uses the default boot loader on the EFI partition.
+.SH EXAMPLES
+.RS 4
+.EX
+sudo uboot\-efivar.py list
+sudo uboot\-efivar.py \-\-dry\-run remove 0006
+sudo uboot\-efivar.py remove 0006
+.EE
+.RE
+.SH REPORTING BUGS
+https://github.com/doug445/AsahiLocker/issues
+.SH SEE ALSO
+\fBasahilocker\fR(8), \fBclean\-stale\-efi\-entries.sh\fR(8), \fBefibootmgr\fR(8)

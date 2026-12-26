@@ -47,6 +47,7 @@
 #      Gives the files the deploy wrote their SELinux labels, if any lack one.
 #      Puts the USB-C drivers in the initramfs, so a USB keyboard works at the
 #      passphrase prompt on kernel 7.2 and later; rebuilds it if that changed.
+#      Installs the man pages of the commands in bin/.
 #   4. Verifies the result and prints a summary: root on LUKS, crypt support
 #      in the initramfs, swap only in RAM or encrypted, no failed units.
 #
@@ -419,6 +420,17 @@ else
     # next boot; record them now, as its kernel-install hook does.
     TRIPWIRE=/usr/local/sbin/asahilocker-boot-tripwire
     [ -x "$TRIPWIRE" ] && "$TRIPWIRE" record --auto post-encryption-setup >/dev/null 2>&1
+fi
+
+# ============================================================================
+hdr "3e. Man pages"
+# ============================================================================
+# For the commands in bin/, which have no installer of their own. The boot
+# guards and the extras bring theirs along.
+if [ -x "$SELFDIR/../man/install.sh" ]; then
+    "$SELFDIR/../man/install.sh" commands || warn "the man pages were not installed"
+else
+    warn "man/install.sh not found next to bin/ — skipping the man pages"
 fi
 
 # ============================================================================

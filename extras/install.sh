@@ -75,6 +75,7 @@ if [ "${1:-}" = "--uninstall" ]; then
     "$SYSTEMCTL" disable --now luks-fetch-cache.timer luks-fetch-cache.service >/dev/null 2>&1
     "$RM" -f "$UNITS/luks-fetch-cache.timer" "$UNITS/luks-fetch-cache.service"
     "$RM" -f "$BIN/luks-fetch-cache" /var/cache/luks-fetch.txt
+    [ ! -x "$HERE/../man/install.sh" ] || "$HERE/../man/install.sh" --uninstall luks-fetch-cache
     "$SYSTEMCTL" daemon-reload
     ok "luks-fetch-cache removed"
     exit 0
@@ -84,6 +85,9 @@ echo -e "${B}Installing luks-fetch-cache...${N}"
 "$MKDIR" -p "$BIN"
 "$CP" -f "$HERE/bin/luks-fetch-cache" "$BIN/luks-fetch-cache" && "$CHMOD" 0755 "$BIN/luks-fetch-cache" \
     && ok "installed $BIN/luks-fetch-cache" || { err "install failed"; exit 1; }
+if [ ! -x "$HERE/../man/install.sh" ] || ! "$HERE/../man/install.sh" luks-fetch-cache; then
+    warn "the man page was not installed"
+fi
 "$CP" -f "$HERE/systemd/luks-fetch-cache.service" "$UNITS/"
 "$CP" -f "$HERE/systemd/luks-fetch-cache.timer"   "$UNITS/"
 "$SYSTEMCTL" daemon-reload

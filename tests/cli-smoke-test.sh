@@ -51,7 +51,7 @@ fail() { echo "  FAIL: $*"; FAIL=$((FAIL+1)); }
 # itself shows up as a difference instead of landing in the working tree.
 WORK=$(mktemp -d "${TMPDIR:-/tmp}/asahilocker-cli-test.XXXXXX")
 trap 'rm -rf "$WORK"' EXIT
-cp -a "$REPO/bin" "$REPO/boot-guards" "$REPO/extras" "$WORK/"
+cp -a "$REPO/bin" "$REPO/boot-guards" "$REPO/extras" "$REPO/man" "$WORK/"
 before=$(cd "$WORK" && find . | sort)
 
 # script | a string its --help must print
@@ -67,6 +67,7 @@ HELP=(
   "extras/kbd-backlight/install.sh|--uninstall"
   "extras/boot-tripwire/install.sh|--uninstall"
   "extras/boot-tripwire/asahilocker-boot-tripwire|verify DIR"
+  "man/install.sh|--uninstall"
   "boot-guards/bin/uboot-efivar.py|prune-stale"
   "boot-guards/bin/esp-grub-stub-rebaseline|NEW-STUB"
 )
@@ -75,8 +76,10 @@ echo "== 1. --help: exit 0, usage printed, nothing written =="
 for row in "${HELP[@]}"; do
     s="${row%%|*}"; want="${row#*|}"
     out=$("$WORK/$s" --help 2>&1 </dev/null); rc=$?
-    if [ "$rc" -eq 0 ] && grep -qF -- "$want" <<< "$out"; then pass "$s --help"
-    else fail "$s --help (exit $rc; wanted '$want' in the output)"; fi
+    # The length: up to 5.1.0 luks-deploy.sh --help printed the whole script.
+    n=$(wc -l <<< "$out")
+    if [ "$rc" -eq 0 ] && [ "$n" -le 60 ] && grep -qF -- "$want" <<< "$out"; then pass "$s --help"
+    else fail "$s --help (exit $rc, $n lines; wanted '$want', in 60 lines at most)"; fi
 done
 
 echo "== 2. an unknown option is refused =="
@@ -111,7 +114,7 @@ else
         if [ "$rc" -eq 0 ] && grep -qF 'build [--arm]' <<< "$out"; then pass "$s --help prints the usage (up to 4.2.2 it did it)"
         else fail "$s --help (exit $rc): $out"; fi
     done
-    for s in bin/post-encryption-setup.sh bin/save-luks-recovery-bundle.sh boot-guards/install.sh boot-guards/bin/esp-grub-stub-rebaseline extras/install.sh extras/kbd-backlight/install.sh extras/boot-tripwire/install.sh; do
+    for s in bin/post-encryption-setup.sh bin/save-luks-recovery-bundle.sh boot-guards/install.sh boot-guards/bin/esp-grub-stub-rebaseline extras/install.sh extras/kbd-backlight/install.sh extras/boot-tripwire/install.sh man/install.sh; do
         out=$("$WORK/$s" 2>&1 </dev/null); rc=$?
         if [ "$rc" -ne 0 ] && grep -qi 'root' <<< "$out"; then pass "$s without root asks for root"
         else fail "$s without root (exit $rc): $out"; fi

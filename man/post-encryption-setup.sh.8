@@ -1,0 +1,94 @@
+.\" AsahiLocker - https://github.com/doug445/AsahiLocker
+.\" Copyright (c) 2026 William MacKinnon <spilled-bowline0j@icloud.com>
+.\" SPDX-License-Identifier: MIT
+.TH POST\-ENCRYPTION\-SETUP.SH 8 2026-12-25 "AsahiLocker" "AsahiLocker Manual"
+.SH NAME
+post\-encryption\-setup.sh \- finish the setup after the first encrypted boot
+.SH SYNOPSIS
+\fBsudo post\-encryption\-setup.sh\fR [\fB\-\-config\fR \fIFILE\fR] [\fB\-\-keep\-splash\-off\fR]
+.br
+\fBpost\-encryption\-setup.sh \-\-help\fR
+.SH DESCRIPTION
+Run \fBpost\-encryption\-setup.sh\fR on the encrypted system, once it has started from
+the encrypted root; not from the live USB or the rescue. It can be run again at
+any time. In order, it:
+.IP \(bu 2
+saves a recovery bundle with \fBsave\-luks\-recovery\-bundle.sh\fR(8);
+.IP \(bu 2
+sets up \fBsnapper\fR(8), if it is installed, with its snapshots on the encrypted
+volume;
+.IP \(bu 2
+enables the boot guards, if they are installed, and the units you list in the
+configuration file;
+.IP \(bu 2
+puts the boot splash back, which \fBluks\-deploy.sh\fR(8) took off;
+.IP \(bu 2
+gives the files that \fBluks\-deploy.sh\fR(8) wrote their SELinux labels;
+.IP \(bu 2
+adds the USB-C drivers to the initramfs, so that a USB keyboard works at the
+passphrase prompt with kernel 7.2 and later;
+.IP \(bu 2
+installs the man pages of the AsahiLocker commands;
+.IP \(bu 2
+checks that the root is encrypted, that the initramfs can unlock it, that swap
+is encrypted or in RAM, and that no unit has failed.
+.PP
+It does not install the boot guards. If they are missing, it prints the command
+that does.
+.SH OPTIONS
+.TP
+\fB\-\-config\fR \fIFILE\fR
+Read the configuration from \fIFILE\fR.
+.TP
+\fB\-\-keep\-splash\-off\fR
+Do not put the boot splash (\fBrhgb quiet\fR) back, now or later.
+.TP
+\fB\-\-help\fR, \fB\-h\fR
+Print a help text. Needs no root.
+.SH CONFIGURATION
+The file is optional. It is read by \fBbash\fR(1), and can set:
+.TP
+\fBENABLE_SNAPPER\fR=\fB0\fR
+Leave \fBsnapper\fR(8) alone. Default: 1.
+.TP
+\fBSNAPPER_CONFIGS\fR="\fIroot home\fR"
+The snapper configurations to have. Others you made are kept.
+.TP
+\fBSNAPPER_SUBVOLS\fR=(\fI/.snapshots /home/.snapshots\fR)
+The snapshot subvolumes to have.
+.TP
+\fBBOOT_GUARD_UNITS\fR=(\fIUNIT\fR...)
+The boot guards to enable.
+.TP
+\fBEXTRA_UNITS\fR=(\fIUNIT\fR...)
+Units of your own to enable. Default: none.
+.TP
+\fBRESTORE_SPLASH\fR=\fB0\fR
+The same as \fB\-\-keep\-splash\-off\fR. Default: 1.
+.SH FILES
+.TP
+\fIpost\-encryption.conf\fR
+The configuration file, next to the script. \fIpost\-encryption.conf.example\fR is
+one to start from.
+.TP
+\fI/etc/post\-encryption.conf\fR
+Read if there is none next to the script.
+.TP
+\fI/root/LUKS\-RECOVERY\-<host>\-<time>/\fR
+The recovery bundle. \fBCopy it off this Mac.\fR
+.SH EXIT STATUS
+.TP
+0
+Everything was done and checked. Lines marked [warn] may still need a look.
+.TP
+1
+At least one step failed: see the lines marked [fail].
+.TP
+2
+A wrong option, or \fBLUKS_KEEP_SPLASH\fR is set. That is for
+\fBluks\-deploy.sh\fR(8); here, use \fB\-\-keep\-splash\-off\fR.
+.SH REPORTING BUGS
+https://github.com/doug445/AsahiLocker/issues
+.SH SEE ALSO
+\fBasahilocker\fR(8), \fBluks\-deploy.sh\fR(8), \fBsave\-luks\-recovery\-bundle.sh\fR(8),
+\fBrestore\-esp\-grub\-stub.sh\fR(8), \fBclean\-stale\-efi\-entries.sh\fR(8)

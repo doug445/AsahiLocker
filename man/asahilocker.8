@@ -1,0 +1,108 @@
+.\" AsahiLocker - https://github.com/doug445/AsahiLocker
+.\" Copyright (c) 2026 William MacKinnon <spilled-bowline0j@icloud.com>
+.\" SPDX-License-Identifier: MIT
+.TH ASAHILOCKER 8 2026-12-25 "AsahiLocker" "AsahiLocker Manual"
+.SH NAME
+asahilocker \- encrypt Fedora Asahi Remix in place with LUKS2: overview, and the command in the RAM rescue
+.SH SYNOPSIS
+\fBasahilocker\fR [\fB\-\-defaults\fR] [\fB\-\-dry\-run\fR]
+.SH DESCRIPTION
+\fBAsahiLocker\fR encrypts the btrfs root of a Fedora Asahi Remix install on an
+Apple Silicon Mac with LUKS2 and argon2id, without reinstalling.
+.PP
+\fBasahilocker\fR is also a command, but only inside the RAM rescue that
+\fBram\-rescue.sh\fR(8) builds. It is not installed on the system itself. It runs
+\fBluks\-deploy.sh\fR(8) with the root, \fI/boot\fR and EFI partitions of the
+install the rescue was built on already chosen, and passes its arguments on.
+The partitions are found by GPT partition UUID, which stays the same through
+the encryption, so the same command resumes a run that was cut off.
+.PP
+The scripts are run from a clone of the repository; they are not on the
+\fBPATH\fR. What the installers in \fIboot\-guards/\fR and \fIextras/\fR install is.
+.SH THE USUAL WAY
+.IP 1. 4
+Make a backup, and read \fIdocs/INSTALL.md\fR.
+.IP 2. 4
+Build the rescue and start it:
+.PP
+.RS 4
+.EX
+sudo ./AsahiLocker/bin/ram\-rescue.sh build \-\-arm && sudo reboot
+.EE
+.RE
+.IP 3. 4
+At the rescue's prompt, encrypt:
+.PP
+.RS 4
+.EX
+asahilocker
+.EE
+.RE
+.IP 4. 4
+On the encrypted system, finish the job:
+.PP
+.RS 4
+.EX
+sudo ./AsahiLocker/bin/post\-encryption\-setup.sh
+sudo ./AsahiLocker/boot\-guards/install.sh
+.EE
+.RE
+.IP 5. 4
+Copy the recovery bundle off the Mac.
+.SH COMMANDS
+.TP
+\fBram\-rescue.sh\fR(8)
+build, arm and remove the RAM rescue
+.TP
+\fBluks\-deploy.sh\fR(8)
+encrypt an install, or finish an interrupted encryption
+.TP
+\fBpost\-encryption\-setup.sh\fR(8)
+finish the setup once the encrypted system has booted
+.TP
+\fBluks\-mount.sh\fR(8)
+list, unlock, mount and chroot into the other installs on the Mac
+.TP
+\fBluks\-tune.sh\fR(8)
+change the argon2id cost of an existing keyslot
+.TP
+\fBsave\-luks\-recovery\-bundle.sh\fR(8)
+save the LUKS headers and the boot configuration
+.SS Boot guards
+.TP
+\fBrestore\-esp\-grub\-stub.sh\fR(8)
+keep the GRUB stub on the EFI partition right
+.TP
+\fBesp\-grub\-stub\-rebaseline\fR(8)
+choose the stub that guard keeps
+.TP
+\fBclean\-stale\-efi\-entries.sh\fR(8)
+delete boot entries of drives that are no longer attached
+.TP
+\fBuboot\-efivar.py\fR(8)
+read and edit U-Boot's EFI variable file
+.SS Extras
+.TP
+\fBasahilocker\-boot\-tripwire\fR(8)
+report changes made to \fI/boot\fR while the Mac was off
+.TP
+\fBasahi\-kbd\-backlight\fR(8)
+light the keyboard at the passphrase prompt
+.TP
+\fBluks\-fetch\-cache\fR(1)
+show the encryption of every volume in fastfetch
+.SH EXIT STATUS
+That of \fBluks\-deploy.sh\fR(8); 1 if the partitions the rescue was built for are
+not there, or one of them is mounted.
+.SH FILES
+.TP
+\fI/boot/asahilocker\-rescue\-logs/\fR
+the log of every run in the rescue, one directory each. It never holds a key.
+.SH NOTES
+\fI/boot\fR and the EFI partition stay unencrypted, as on every Asahi install.
+The encryption protects a Mac that is switched off, not one that is running
+or asleep.
+.SH REPORTING BUGS
+https://github.com/doug445/AsahiLocker/issues
+.SH SEE ALSO
+\fBcryptsetup\fR(8), \fBcrypttab\fR(5), \fBdracut\fR(8)

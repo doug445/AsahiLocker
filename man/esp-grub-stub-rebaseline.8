@@ -1,0 +1,59 @@
+.\" AsahiLocker - https://github.com/doug445/AsahiLocker
+.\" Copyright (c) 2026 William MacKinnon <spilled-bowline0j@icloud.com>
+.\" SPDX-License-Identifier: MIT
+.TH ESP\-GRUB\-STUB\-REBASELINE 8 2026-12-25 "AsahiLocker" "AsahiLocker Manual"
+.SH NAME
+esp\-grub\-stub\-rebaseline \- choose the GRUB stub that the boot guard keeps
+.SH SYNOPSIS
+\fBsudo esp\-grub\-stub\-rebaseline\fR [\fB\-\-force\fR] [\fINEW\-STUB\fR]
+.br
+\fBesp\-grub\-stub\-rebaseline \-\-help\fR
+.SH DESCRIPTION
+\fBrestore\-esp\-grub\-stub.sh\fR(8) undoes changes to the GRUB stub on the EFI
+partition. When you want to change the stub, write the new one to a file and
+give it to \fBesp\-grub\-stub\-rebaseline\fR: it puts the file in place and records it
+as the one to keep.
+.PP
+Without \fINEW\-STUB\fR it records the stub that is in place now. If the guard has
+undone a change of yours in the meantime, it says so, and prints the command
+that brings the change back.
+.PP
+It refuses a file that would not start this Mac: a full \fIgrub.cfg\fR, a file that
+is not a stub, or a stub for a filesystem that is not here.
+.PP
+If you only moved \fI/boot\fR, you do not need this command. Once \fI/etc/fstab\fR
+mounts the new \fI/boot\fR, change the stub; the guard keeps it.
+.SH OPTIONS
+.TP
+\fB\-\-force\fR
+Accept the stub even if it looks wrong. The Mac may not start with it.
+.TP
+\fB\-\-help\fR, \fB\-h\fR
+Print a help text. Needs no root.
+.SH EXIT STATUS
+.TP
+0
+The stub is in place and recorded.
+.TP
+1
+The stub was refused, the guard had undone a change, or something failed.
+.TP
+2
+Wrong options.
+.SH FILES
+.TP
+\fI/root/grub\-esp\-stub.cfg.known\-good\fR
+the recorded stub. The one recorded before it has \fI.prev\fR added.
+.TP
+\fI/root/grub\-esp\-stub.sha512\fR
+its checksum
+.SH EXAMPLES
+.RS 4
+.EX
+sudo esp\-grub\-stub\-rebaseline /root/new\-stub.cfg
+.EE
+.RE
+.SH REPORTING BUGS
+https://github.com/doug445/AsahiLocker/issues
+.SH SEE ALSO
+\fBasahilocker\fR(8), \fBrestore\-esp\-grub\-stub.sh\fR(8)

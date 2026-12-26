@@ -1,0 +1,54 @@
+.\" AsahiLocker - https://github.com/doug445/AsahiLocker
+.\" Copyright (c) 2026 William MacKinnon <spilled-bowline0j@icloud.com>
+.\" SPDX-License-Identifier: MIT
+.TH ASAHI\-KBD\-BACKLIGHT 8 2026-12-25 "AsahiLocker" "AsahiLocker Manual"
+.SH NAME
+asahi\-kbd\-backlight \- light the MacBook keyboard at the LUKS passphrase prompt
+.SH SYNOPSIS
+\fBsudo ./extras/kbd\-backlight/install.sh\fR [\fB\-\-always\-on\fR|\fB\-\-uninstall\fR]
+.br
+\fB./extras/kbd\-backlight/install.sh \-\-check\fR
+.SH DESCRIPTION
+On a MacBook the keyboard is dark while you type the LUKS passphrase, because the
+initramfs does not have the drivers of its backlight. \fBasahi\-kbd\-backlight\fR is a
+\fBdracut\fR(8) module that adds them, with a \fBudev\fR(7) rule that sets the backlight to
+100%. It is a module, not a command; everything is done with its installer.
+.PP
+The installer rebuilds the initramfs of every kernel, and Fedora's rescue image.
+Later kernels get the module by themselves. If you make a new rescue image, run
+the installer again.
+.PP
+It needs a MacBook, and refuses to run on a desktop Mac. The prompt that GRUB
+shows for an encrypted \fI/boot\fR comes too early for it.
+.SH OPTIONS
+.TP
+\fB\-\-always\-on\fR
+Install, and also set the keyboard to 100% after every boot. Without this,
+systemd brings back the brightness of the last shutdown once the root is
+unlocked. The brightness keys still work.
+.TP
+\fB\-\-check\fR
+Show what is installed. With \fBsudo\fR(8) it looks into every initramfs too.
+.TP
+\fB\-\-uninstall\fR
+Remove everything, and rebuild every initramfs.
+.TP
+\fB\-\-help\fR, \fB\-h\fR
+Print a help text.
+.SH EXIT STATUS
+0 if it worked, 1 if not. An initramfs that could not be rebuilt is left as it was.
+.SH FILES
+.TP
+\fI/usr/lib/dracut/modules.d/90asahi\-kbd\-backlight/\fR
+the module
+.TP
+\fI/etc/dracut.conf.d/90\-asahi\-kbd\-backlight.conf\fR
+adds it to every new initramfs
+.TP
+\fI/etc/udev/rules.d/90\-asahi\-kbd\-backlight\-always\-on.rules\fR
+the rule of \fB\-\-always\-on\fR, which also masks
+\fBsystemd\-backlight@leds:kbd_backlight.service\fR
+.SH REPORTING BUGS
+https://github.com/doug445/AsahiLocker/issues
+.SH SEE ALSO
+\fBasahilocker\fR(8), \fBdracut\fR(8), \fBsystemd\-backlight@.service\fR(8)

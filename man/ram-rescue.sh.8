@@ -1,0 +1,106 @@
+.\" AsahiLocker - https://github.com/doug445/AsahiLocker
+.\" Copyright (c) 2026 William MacKinnon <spilled-bowline0j@icloud.com>
+.\" SPDX-License-Identifier: MIT
+.TH RAM\-RESCUE.SH 8 2026-12-25 "AsahiLocker" "AsahiLocker Manual"
+.SH NAME
+ram\-rescue.sh \- build a rescue system that runs from RAM, to encrypt this Mac from
+.SH SYNOPSIS
+\fBsudo ram\-rescue.sh build\fR [\fB\-\-arm\fR] [\fB\-\-console\fR \fIDEVICE\fR]
+.br
+\fBsudo ram\-rescue.sh arm\fR
+.br
+\fBsudo ram\-rescue.sh status\fR
+.br
+\fBsudo ram\-rescue.sh remove\fR
+.SH DESCRIPTION
+A root partition cannot be encrypted while the system runs from it.
+\fBram\-rescue.sh\fR makes a small rescue system out of this Mac's own kernel that
+runs from RAM, with nothing on the internal disk mounted. There, the command
+\fBasahilocker\fR encrypts the root in place. No USB stick and no second install
+are needed.
+.PP
+Run it on the install you want to encrypt. It needs a btrfs root on one
+partition, a separate ext4 \fI/boot\fR with 200 MiB free, and the packages
+\fBgdisk\fR and \fBcracklib\-dicts\fR.
+.SH COMMANDS
+.TP
+\fBbuild\fR
+Print what was found, build the rescue, check that everything needed is in it,
+and add it to the GRUB menu. \fBCheck the line that says "root": that partition is
+the one the rescue will encrypt.\fR
+.TP
+\fBarm\fR
+Start the rescue at the next boot, once.
+.TP
+\fBstatus\fR
+Show whether the rescue is installed and armed, and whether the root is
+encrypted.
+.TP
+\fBremove\fR
+Take the rescue away again. The logs stay.
+.TP
+\fBhelp\fR, \fB\-\-help\fR, \fB\-h\fR
+Print a short help. Needs no root.
+.SH OPTIONS
+These are for \fBbuild\fR.
+.TP
+\fB\-\-arm\fR
+Do what \fBarm\fR does, once the rescue is built.
+.TP
+\fB\-\-console\fR \fIDEVICE\fR
+Use a serial console as well, such as \fBttyAMA0,115200n8\fR.
+.SH IN THE RESCUE
+.TP
+\fBasahilocker\fR
+Encrypt the install, or resume an encryption that was interrupted. It takes the
+options of \fBluks\-deploy.sh\fR(8).
+.TP
+\fBluks\-mount\fR
+\fBluks\-mount.sh\fR(8), for looking inside an install.
+.TP
+\fBreboot \-f\fR
+Leave. Nothing has been changed until you have typed \fBencrypt\fR.
+.PP
+If the power fails during the encryption, choose "AsahiLocker RAM rescue" in the
+GRUB menu and type \fBasahilocker\fR again.
+.SH EXIT STATUS
+0 if it worked, 1 if not. If \fBbuild\fR fails, nothing is left installed that was
+not there before.
+.SH FILES
+.TP
+\fI/boot/initramfs\-asahilocker\-rescue.img\fR
+the rescue, about 55 MiB
+.TP
+\fI/etc/grub.d/42_asahilocker\-rescue\fR
+its entry in the GRUB menu
+.TP
+\fI/boot/grub2/grub.cfg\fR
+made anew by \fBbuild\fR and by \fBremove\fR
+.TP
+\fI/boot/asahilocker\-rescue\-logs/\fR
+the logs of the runs in the rescue. They hold no keys.
+.SH NOTES
+The rescue belongs to this Mac and to the kernel that was running when it was
+built. After an update of AsahiLocker, or when that kernel is gone, build it
+again.
+.SH EXAMPLES
+.RS 4
+.EX
+sudo ./bin/ram\-rescue.sh build \-\-arm && sudo reboot
+.EE
+.RE
+.PP
+Not today after all:
+.PP
+.RS 4
+.EX
+sudo grub2\-editenv \- unset next_entry
+.EE
+.RE
+.SH REPORTING BUGS
+https://github.com/doug445/AsahiLocker/issues
+.SH SEE ALSO
+\fBasahilocker\fR(8), \fBluks\-deploy.sh\fR(8), \fBluks\-mount.sh\fR(8), \fBdracut\fR(8),
+\fBgrub2\-reboot\fR(8)
+.PP
+\fIdocs/RAM\-RESCUE.md\fR in the repository

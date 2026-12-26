@@ -1,0 +1,79 @@
+.\" AsahiLocker - https://github.com/doug445/AsahiLocker
+.\" Copyright (c) 2026 William MacKinnon <spilled-bowline0j@icloud.com>
+.\" SPDX-License-Identifier: MIT
+.TH LUKS\-MOUNT.SH 8 2026-12-25 "AsahiLocker" "AsahiLocker Manual"
+.SH NAME
+luks\-mount.sh \- unlock, mount and chroot into another Fedora Asahi install on this Mac
+.SH SYNOPSIS
+\fBsudo luks\-mount.sh list\fR
+.br
+\fBsudo luks\-mount.sh mount\fR [\fB\-\-ro\fR] \fIROOT\fR [\fIDIR\fR]
+.br
+\fBsudo luks\-mount.sh chroot\fR \fIROOT\fR [\fICOMMAND\fR...]
+.br
+\fBsudo luks\-mount.sh umount\fR [\fIDIR\fR]
+.br
+\fBsudo luks\-mount.sh status\fR
+.SH DESCRIPTION
+\fBluks\-mount.sh\fR opens the other installs on this Mac for maintenance, encrypted
+or not, and puts everything back afterwards. Run it from a live USB, a second
+install, or the RAM rescue, where it is called \fBluks\-mount\fR.
+.PP
+\fIROOT\fR is the root partition of the install, such as \fI/dev/nvme0n1p6\fR.
+\fI/boot\fR and \fI/boot/efi\fR are taken from the install's own \fI/etc/fstab\fR, by
+UUID. The partitions of the system that is running are refused, and so is a
+partition whose encryption was interrupted: finish that with
+\fBluks\-deploy.sh\fR(8).
+.SH COMMANDS
+.TP
+\fBlist\fR
+Show every btrfs and LUKS partition, and whether it is encrypted, unlocked,
+mounted, or half encrypted.
+.TP
+\fBmount\fR [\fB\-\-ro\fR] \fIROOT\fR [\fIDIR\fR]
+Unlock the install if needed and mount it on \fIDIR\fR, by default \fI/mnt\fR.
+.TP
+\fBchroot\fR \fIROOT\fR [\fICOMMAND\fR...]
+Mount the install in a directory of its own and run a shell, or \fICOMMAND\fR,
+inside it. When that ends, everything is unmounted and locked again.
+.TP
+\fBumount\fR [\fIDIR\fR]
+Unmount what \fBmount\fR mounted on \fIDIR\fR, by default \fI/mnt\fR, and lock the volume if
+\fBmount\fR unlocked it. Other mounts are left alone. \fBunmount\fR is the same.
+.TP
+\fBstatus\fR
+Show what is mounted by this script.
+.TP
+\fBhelp\fR, \fB\-\-help\fR, \fB\-h\fR
+Print a short help. Needs no root.
+.SH OPTIONS
+.TP
+\fB\-\-ro\fR, \fB\-\-read\-only\fR
+With \fBmount\fR: mount, and unlock, for reading only.
+.SH EXIT STATUS
+0 if it worked, 1 if not. \fBchroot\fR returns the exit status of the shell or of
+\fICOMMAND\fR.
+.SH FILES
+.TP
+\fI/run/asahilocker\-mount/\fR
+what is mounted, and which volumes to lock again
+.TP
+\fI/dev/mapper/am\-<partition>\fR
+a volume this script has unlocked
+.SH NOTES
+If you changed files in a chroot by hand, run \fBtouch /.autorelabel\fR in it before
+you leave, so that SELinux labels them at the next boot.
+.SH EXAMPLES
+Rebuild every initramfs of an install that does not start:
+.PP
+.RS 4
+.EX
+sudo ./bin/luks\-mount.sh list
+sudo ./bin/luks\-mount.sh chroot /dev/nvme0n1p6 dracut \-\-regenerate\-all \-\-force
+.EE
+.RE
+.SH REPORTING BUGS
+https://github.com/doug445/AsahiLocker/issues
+.SH SEE ALSO
+\fBasahilocker\fR(8), \fBluks\-deploy.sh\fR(8), \fBram\-rescue.sh\fR(8), \fBcryptsetup\fR(8),
+\fBchroot\fR(1)

@@ -280,10 +280,12 @@ fi
 if overwrite_and_wait; then pass "guard still restores after the re-run"; else fail "guard dead after the re-run"; fi
 
 echo "== 8. --uninstall =="
+if [ -f /usr/local/share/man/man8/restore-esp-grub-stub.sh.8 ]; then pass "the man pages came with the guards"; else fail "no man page installed"; fi
 quiet; out=$(bash "$REPO/boot-guards/install.sh" --uninstall 2>&1); rc=$?
 if [ "$rc" -eq 0 ]; then pass "--uninstall exit 0"; else fail "--uninstall exit $rc: $out"; fi
 left=$(ls -d "$UNITS"/esp-grub-stub-guard* "$UNITS"/clean-stale-efi-entries.service \
-          /usr/local/sbin/restore-esp-grub-stub.sh /usr/local/sbin/uboot-efivar.py 2>/dev/null)
+          /usr/local/sbin/restore-esp-grub-stub.sh /usr/local/sbin/uboot-efivar.py \
+          /usr/local/share/man/man8/{restore-esp-grub-stub.sh,uboot-efivar.py}.8 2>/dev/null)
 if [ -z "$left" ]; then pass "nothing left installed"; else fail "left behind: $left"; fi
 cat "$WORK/full.cfg" > "$STUB"
 if stays "$WORK/full.cfg"; then pass "after --uninstall, nothing restores the stub"
